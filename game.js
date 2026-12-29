@@ -156,6 +156,7 @@
     trainingSafePicks: 0,
     trainingMessage: "",
     trainingTone: "info",
+    feedbackPopups: [],
     player: {
       x: 240,
       y: 444,
@@ -311,10 +312,43 @@
     state.nextForcedTerrain = option.key;
     state.routeFlashTimer = 0.65;
 
-    // Level 1 training feedback
+    // Level 1 training feedback + immediate pop-up feedback
+    const info = TERRAIN_TYPES[option.key] || TERRAIN_TYPES.safe;
+    if (info.riskLevel === "low") {
+      playBeep(720, 0.1);
+      if (state.level === "easy") state.score += 50;
+      state.feedbackPopups.push({
+        text: state.level === "easy" ? "+50 SAFE CHOICE!" : "SAFE ROUTE!",
+        color: "#5ce1a0",
+        x: state.player.x,
+        y: state.player.y - 62,
+        life: 1.2,
+        maxLife: 1.2,
+      });
+    } else if (info.riskLevel === "medium") {
+      playBeep(420, 0.09);
+      state.feedbackPopups.push({
+        text: "MODERATE RISK",
+        color: "#ffd166",
+        x: state.player.x,
+        y: state.player.y - 62,
+        life: 1.2,
+        maxLife: 1.2,
+      });
+    } else {
+      playBeep(240, 0.14);
+      state.feedbackPopups.push({
+        text: "HIGH RISK — TRY SAFER!",
+        color: "#ff6b6b",
+        x: state.player.x,
+        y: state.player.y - 62,
+        life: 1.3,
+        maxLife: 1.3,
+      });
+    }
+
     if (state.trainingActive) {
-      const info = TERRAIN_TYPES[option.key];
-      if (info && info.riskLevel === "low") {
+      if (info.riskLevel === "low") {
         state.trainingSafePicks += 1;
         state.trainingTone = "good";
         if (state.trainingSafePicks >= 2) {
@@ -427,6 +461,7 @@
     state.trainingMessage = state.trainingActive
       ? "Level 1 Training (No Time Pressure): Select the green LOW RISK path to minimize exposure."
       : "";
+    state.feedbackPopups = [];
     generateRouteOptions();
     resetPlayer();
     updateHUD();
@@ -485,6 +520,12 @@
 
     updatePlayer(dt);
     updateAvalancheDanger(dt);
+    for (let i = state.feedbackPopups.length - 1; i >= 0; i--) {
+      const pop = state.feedbackPopups[i];
+      pop.y -= 36 * dt;
+      pop.life -= dt;
+      if (pop.life <= 0) state.feedbackPopups.splice(i, 1);
+    }
     if (state.routeFlashTimer > 0) {
       state.routeFlashTimer = Math.max(0, state.routeFlashTimer - dt);
       if (state.routeFlashTimer === 0) {
@@ -1208,18 +1249,46 @@
       }
     }
 
+    // Hover-to-explore preview text in Level 1
+    let bannerText = state.trainingMessage;
+    let bannerTone = state.trainingTone;
+    if (state.level === "easy" && state.hoveredRouteIndex !== -1) {
+      const hovered = state.routeOptions[state.hoveredRouteIndex];
+      if (hovered) {
+        const hInfo = TERRAIN_TYPES[hovered.key];
+        if (hInfo.key === "protected") {
+          bannerText = "Protected Route: Barriers deflect snow slides — safest choice!";
+          bannerTone = "good";
+        } else if (hInfo.key === "safe") {
+          bannerText = "Safe Terrain: Groomed slope with low avalanche exposure.";
+          bannerTone = "good";
+        } else if (hInfo.key === "rocky") {
+          bannerText = "Rocky Area: Exposed boulders add moderate avalanche risk.";
+          bannerTone = "warn";
+        } else if (hInfo.key === "snow") {
+          bannerText = "Snow-Covered Path: Deep powder increases moderate risk.";
+          bannerTone = "warn";
+        } else if (hInfo.key === "slope") {
+          bannerText = "Dangerous Slope: Steep icy face — HIGH avalanche exposure!";
+          bannerTone = "danger";
+        }
+      }
+    }
+
     // Level 1 training coaching banner
-    if (state.trainingMessage) {
+    if (bannerText) {
       const bw = 600;
       const bh = 38;
       const bx = (LOGICAL_WIDTH - bw) / 2;
       const by = 240;
       const borderColor =
-        state.trainingTone === "good"
+        bannerTone === "good"
           ? "#5ce1a0"
-          : state.trainingTone === "warn"
-            ? "#ffd166"
-            : "#56ccf2";
+          : bannerTone === "danger"
+            ? "#ff6b6b"
+            : bannerTone === "warn"
+              ? "#ffd166"
+              : "#56ccf2";
 
       ctx.fillStyle = "rgba(8, 19, 30, 0.86)";
       ctx.strokeStyle = borderColor;
@@ -1232,7 +1301,7 @@
       ctx.fillStyle = "#f2f9ff";
       ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(state.trainingMessage, LOGICAL_WIDTH / 2, by + 23);
+      ctx.fillText(bannerText, LOGICAL_WIDTH / 2, by + 23);
     }
 
     // Legend below cards
@@ -1348,12 +1417,30 @@
     ctx.restore();
   }
 
+  function drawFeedbackPopups() {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = "800 15px 'Segoe UI', system-ui, sans-serif";
+    for (const pop of state.feedbackPopups) {
+      const alpha = Math.max(0, pop.life / pop.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "rgba(8, 19, 30, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(pop.x - 95, pop.y - 18, 190, 26, 999);
+      ctx.fill();
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+    }
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     drawBackground();
     if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
       drawRouteOptions();
       drawPlayer();
+      drawFeedbackPopups();
       drawAvalancheWarnings();
     }
     drawSnow();
