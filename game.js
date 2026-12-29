@@ -127,7 +127,11 @@
     resumeBtn: document.getElementById("btn-resume"),
     restartBtn: document.getElementById("btn-restart"),
     retryBtn: document.getElementById("btn-retry"),
+    gameoverMenuBtn: document.getElementById("btn-gameover-menu"),
+    gameoverReason: document.getElementById("gameover-reason"),
     finalScore: document.getElementById("final-score"),
+    victoryEyebrow: document.getElementById("victory-eyebrow"),
+    victoryReason: document.getElementById("victory-reason"),
     victoryScore: document.getElementById("victory-score"),
     nextLevelBtn: document.getElementById("btn-next-level"),
     victoryReplayBtn: document.getElementById("btn-victory-replay"),
@@ -400,15 +404,20 @@
       });
     } else {
       playBeep(240, 0.14);
-      if (state.level === "easy") state.score = Math.max(0, state.score - 30);
-      state.feedbackPopups.push({
-        text: state.level === "easy" ? "-30 UNSAFE ROUTE!" : "HIGH RISK — TRY SAFER!",
-        color: "#ff6b6b",
-        x: state.player.x,
-        y: state.player.y - 62,
-        life: 1.3,
-        maxLife: 1.3,
-      });
+      if (state.level === "easy") {
+        state.score = Math.max(0, state.score - 30);
+        state.feedbackPopups.push({
+          text: "-30 UNSAFE ROUTE!",
+          color: "#ff6b6b",
+          x: state.player.x,
+          y: state.player.y - 62,
+          life: 1.3,
+          maxLife: 1.3,
+        });
+      } else {
+        triggerLose("You selected an unsafe avalanche route!");
+        return;
+      }
     }
 
     if (state.score > state.bestScore) {
@@ -422,9 +431,10 @@
         state.trainingTone = "good";
         if (state.trainingSafePicks >= 3) {
           state.trainingActive = false;
-          ui.victoryScore.textContent = Math.floor(state.score).toString();
-          playBeep(880, 0.18);
-          setMode(GameState.VICTORY);
+          triggerWin(
+            "Level 1 Completed",
+            "You selected the safest routes and reached Blue Ridge base!"
+          );
           return;
         } else {
           const remaining = 3 - state.trainingSafePicks;
@@ -591,6 +601,26 @@
     setMode(GameState.PLAYING);
   }
 
+  function triggerLose(reason) {
+    if (state.mode !== GameState.PLAYING) return;
+    if (ui.gameoverReason) ui.gameoverReason.textContent = reason;
+    ui.finalScore.textContent = Math.floor(state.score).toString();
+    playBeep(170, 0.25);
+    setMode(GameState.GAMEOVER);
+  }
+
+  function triggerWin(eyebrow, reason) {
+    if (state.mode !== GameState.PLAYING) return;
+    if (ui.victoryEyebrow) ui.victoryEyebrow.textContent = eyebrow;
+    if (ui.victoryReason) ui.victoryReason.textContent = reason;
+    if (ui.nextLevelBtn) {
+      ui.nextLevelBtn.style.display = state.level === "hard" ? "none" : "inline-block";
+    }
+    ui.victoryScore.textContent = Math.floor(state.score).toString();
+    playBeep(880, 0.2);
+    setMode(GameState.VICTORY);
+  }
+
   function togglePause() {
     if (state.mode === GameState.PLAYING) {
       setMode(GameState.PAUSED);
@@ -634,6 +664,16 @@
     if (state.score > state.bestScore) {
       state.bestScore = state.score;
       localStorage.setItem(STORAGE_KEY_BEST, Math.floor(state.bestScore).toString());
+    }
+
+    // Winning condition: reach the destination distance on Level 2 / Level 3
+    if (state.level === "medium" && state.distance >= 250) {
+      triggerWin("Level 2 Completed", "You navigated Glacier Pass and reached the safe lodge!");
+      return;
+    }
+    if (state.level === "hard" && state.distance >= 400) {
+      triggerWin("Summit Drop Completed", "You conquered Avalanche Route and reached the valley!");
+      return;
     }
 
     updatePlayer(dt);
@@ -709,18 +749,8 @@
 
     state.routeTimer -= dt;
     if (state.routeTimer <= 0) {
-      state.dangerLevel = Math.min(100, state.dangerLevel + 16);
-      state.score = Math.max(0, state.score - 20);
-      playBeep(210, 0.16);
-      state.feedbackPopups.push({
-        text: "TOO SLOW! +16% DANGER",
-        color: "#ff6b6b",
-        x: state.player.x,
-        y: state.player.y - 64,
-        life: 1.25,
-        maxLife: 1.25,
-      });
-      generateRouteOptions();
+      triggerLose("Time ran out before you selected a safe route!");
+      return;
     }
   }
 
@@ -862,9 +892,7 @@
     }
 
     if (state.dangerLevel >= 100) {
-      ui.finalScore.textContent = Math.floor(state.score).toString();
-      playBeep(180, 0.25);
-      setMode(GameState.GAMEOVER);
+      triggerLose("Avalanche danger reached 100%!");
     }
   }
 
@@ -1871,6 +1899,10 @@
     ui.resumeBtn.addEventListener("click", togglePause);
     ui.restartBtn.addEventListener("click", startGame);
     ui.retryBtn.addEventListener("click", startGame);
+    ui.gameoverMenuBtn.addEventListener("click", () => {
+      playBeep(440, 0.06);
+      setMode(GameState.MENU);
+    });
     ui.victoryReplayBtn.addEventListener("click", startGame);
     ui.nextLevelBtn.addEventListener("click", () => {
       const order = ["easy", "medium", "hard"];

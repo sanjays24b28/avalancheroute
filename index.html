@@ -117,15 +117,19 @@
       <!-- Game Over Overlay -->
       <section class="overlay hidden" id="overlay-gameover" aria-label="Game over screen">
         <h2 class="title-sm">Run Over</h2>
+        <p class="subtitle" id="gameover-reason">You were caught in an avalanche.</p>
         <p class="subtitle">Final Score: <strong id="final-score">0</strong></p>
-        <button class="btn-primary" id="btn-retry" type="button">Try Again</button>
+        <div class="overlay-actions">
+          <button class="btn-primary" id="btn-retry" type="button">Try Again</button>
+          <button class="btn-secondary" id="btn-gameover-menu" type="button">Main Menu</button>
+        </div>
       </section>
 
       <!-- Victory / Level Completed Overlay -->
       <section class="overlay hidden" id="overlay-victory" aria-label="Level completed screen">
-        <p class="menu-eyebrow">Level 1 Completed</p>
+        <p class="menu-eyebrow" id="victory-eyebrow">Level 1 Completed</p>
         <h2 class="title">Victory!</h2>
-        <p class="subtitle">You navigated the safest avalanche routes down Blue Ridge.</p>
+        <p class="subtitle" id="victory-reason">You navigated the safest avalanche routes down Blue Ridge.</p>
         <p class="subtitle">Final Score: <strong id="victory-score">0</strong></p>
         <div class="overlay-actions">
           <button class="btn-primary" id="btn-next-level" type="button">Next Level</button>
