@@ -166,6 +166,8 @@
     blockers: [],
     blockerSpawnTimer: 0,
     hitCooldown: 0,
+    routeTimer: 0,
+    routeTimerMax: 6,
     player: {
       x: 240,
       y: 444,
@@ -300,6 +302,18 @@
     const totalWidth = picked.length * cardWidth + (picked.length - 1) * gap;
     const startX = (LOGICAL_WIDTH - totalWidth) / 2;
     const y = 310;
+
+    // Reset decision countdown for Level 2+ (Level 1 has no time pressure)
+    if (state.level === "medium") {
+      state.routeTimerMax = 6.0;
+      state.routeTimer = 6.0;
+    } else if (state.level === "hard") {
+      state.routeTimerMax = 4.5;
+      state.routeTimer = 4.5;
+    } else {
+      state.routeTimerMax = 0;
+      state.routeTimer = 0;
+    }
 
     state.routeOptions = picked.map((key, index) => ({
       index,
@@ -556,6 +570,7 @@
 
     updatePlayer(dt);
     updateBlockers(dt);
+    updateRouteTimer(dt);
     updateAvalancheDanger(dt);
     for (let i = state.feedbackPopups.length - 1; i >= 0; i--) {
       const pop = state.feedbackPopups[i];
@@ -570,6 +585,28 @@
       }
     }
     updateHUD();
+  }
+
+  function updateRouteTimer(dt) {
+    // No time pressure in Level 1
+    if (state.level === "easy" || state.routeTimerMax <= 0) return;
+    if (state.routeFlashTimer > 0) return;
+
+    state.routeTimer -= dt;
+    if (state.routeTimer <= 0) {
+      state.dangerLevel = Math.min(100, state.dangerLevel + 16);
+      state.score = Math.max(0, state.score - 20);
+      playBeep(210, 0.16);
+      state.feedbackPopups.push({
+        text: "TOO SLOW! +16% DANGER",
+        color: "#ff6b6b",
+        x: state.player.x,
+        y: state.player.y - 64,
+        life: 1.25,
+        maxLife: 1.25,
+      });
+      generateRouteOptions();
+    }
   }
 
   function updateBlockers(dt) {
@@ -1335,6 +1372,33 @@
       LOGICAL_WIDTH / 2,
       298
     );
+
+    // Countdown timer bar for Level 2+ timing challenge
+    if (state.level !== "easy" && state.routeTimerMax > 0) {
+      const barW = 300;
+      const barH = 10;
+      const bx = (LOGICAL_WIDTH - barW) / 2;
+      const by = 274;
+      const ratio = Math.max(0, state.routeTimer / state.routeTimerMax);
+      const urgent = state.routeTimer <= 2.0;
+      const barColor = urgent ? "#ff6b6b" : ratio < 0.55 ? "#ffd166" : "#56ccf2";
+
+      ctx.fillStyle = "rgba(11, 22, 34, 0.72)";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, barW, barH, 6);
+      ctx.fill();
+
+      ctx.fillStyle = barColor;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, Math.max(4, barW * ratio), barH, 6);
+      ctx.fill();
+
+      ctx.fillStyle = barColor;
+      ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`${state.routeTimer.toFixed(1)}s`, bx + barW + 10, by + 9);
+      ctx.textAlign = "center";
+    }
 
     for (const opt of state.routeOptions) {
       const info = TERRAIN_TYPES[opt.key] || TERRAIN_TYPES.safe;
