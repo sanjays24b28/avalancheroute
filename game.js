@@ -193,7 +193,7 @@
     audioCtx: null,
   };
 
-  function playBeep(freq = 520, duration = 0.07) {
+  function playTone(freq, duration = 0.08, type = "sine", volume = 0.06, endFreq = null) {
     if (!state.soundEnabled) return;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -201,16 +201,48 @@
     if (state.audioCtx.state === "suspended") {
       state.audioCtx.resume().catch(() => {});
     }
+    const now = state.audioCtx.currentTime;
     const osc = state.audioCtx.createOscillator();
     const gain = state.audioCtx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.06, state.audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + duration);
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
     gain.connect(state.audioCtx.destination);
-    osc.start();
-    osc.stop(state.audioCtx.currentTime + duration);
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  function playBeep(freq = 520, duration = 0.07) {
+    playTone(freq, duration, "sine", 0.06);
+  }
+
+  function playSfx(kind) {
+    if (!state.soundEnabled) return;
+    if (kind === "click") {
+      playTone(620, 0.055, "triangle", 0.05, 500);
+    } else if (kind === "jump") {
+      playTone(280, 0.12, "sine", 0.05, 560);
+    } else if (kind === "safe") {
+      playTone(523, 0.09, "triangle", 0.06);
+      setTimeout(() => playTone(784, 0.13, "triangle", 0.06), 75);
+    } else if (kind === "moderate") {
+      playTone(400, 0.09, "sine", 0.05, 360);
+    } else if (kind === "warning") {
+      playTone(300, 0.11, "sawtooth", 0.035);
+      setTimeout(() => playTone(260, 0.11, "sawtooth", 0.035), 130);
+    } else if (kind === "fail") {
+      playTone(240, 0.16, "sawtooth", 0.045, 160);
+      setTimeout(() => playTone(150, 0.24, "sawtooth", 0.045, 95), 140);
+    } else if (kind === "victory") {
+      playTone(523, 0.12, "triangle", 0.065);
+      setTimeout(() => playTone(659, 0.12, "triangle", 0.065), 110);
+      setTimeout(() => playTone(784, 0.24, "triangle", 0.07), 220);
+    }
   }
 
   function updateSoundUI() {
@@ -380,7 +412,7 @@
     const isSafestChoice = option.exposure === minExposure;
 
     if (info.riskLevel === "low") {
-      playBeep(isSafestChoice ? 780 : 680, 0.1);
+      playSfx("safe");
       const bonus = state.level === "easy" ? 50 : isSafestChoice ? 75 : 40;
       state.score += bonus;
       state.feedbackPopups.push({
@@ -392,7 +424,7 @@
         maxLife: 1.2,
       });
     } else if (info.riskLevel === "medium") {
-      playBeep(420, 0.09);
+      playSfx("moderate");
       if (state.level === "easy") state.score = Math.max(0, state.score - 15);
       state.feedbackPopups.push({
         text: state.level === "easy" ? "-15 MODERATE RISK" : "MODERATE RISK",
@@ -605,7 +637,7 @@
     if (state.mode !== GameState.PLAYING) return;
     if (ui.gameoverReason) ui.gameoverReason.textContent = reason;
     ui.finalScore.textContent = Math.floor(state.score).toString();
-    playBeep(170, 0.25);
+    playSfx("fail");
     setMode(GameState.GAMEOVER);
   }
 
@@ -617,7 +649,7 @@
       ui.nextLevelBtn.style.display = state.level === "hard" ? "none" : "inline-block";
     }
     ui.victoryScore.textContent = Math.floor(state.score).toString();
-    playBeep(880, 0.2);
+    playSfx("victory");
     setMode(GameState.VICTORY);
   }
 
@@ -901,8 +933,8 @@
     }
 
     if ((terrain.riskLevel === "high" || state.dangerLevel >= 70) && state.warningBeepCooldown === 0) {
-      playBeep(260, 0.14);
-      state.warningBeepCooldown = 1.1;
+      playSfx("warning");
+      state.warningBeepCooldown = 1.2;
     }
 
     if (state.dangerLevel >= 100) {
