@@ -99,6 +99,7 @@
     PLAYING: "playing",
     PAUSED: "paused",
     GAMEOVER: "gameover",
+    VICTORY: "victory",
   });
 
   const canvas = document.getElementById("game-canvas");
@@ -122,10 +123,14 @@
     restartBtn: document.getElementById("btn-restart"),
     retryBtn: document.getElementById("btn-retry"),
     finalScore: document.getElementById("final-score"),
+    victoryScore: document.getElementById("victory-score"),
+    victoryReplayBtn: document.getElementById("btn-victory-replay"),
+    victoryMenuBtn: document.getElementById("btn-victory-menu"),
     menuOverlay: document.getElementById("overlay-menu"),
     instructionsOverlay: document.getElementById("overlay-instructions"),
     pauseOverlay: document.getElementById("overlay-pause"),
     gameoverOverlay: document.getElementById("overlay-gameover"),
+    victoryOverlay: document.getElementById("overlay-victory"),
   };
 
   const state = {
@@ -312,7 +317,7 @@
     state.nextForcedTerrain = option.key;
     state.routeFlashTimer = 0.65;
 
-    // Level 1 training feedback + immediate pop-up feedback
+    // Level 1 training feedback + immediate scoring & pop-up feedback
     const info = TERRAIN_TYPES[option.key] || TERRAIN_TYPES.safe;
     if (info.riskLevel === "low") {
       playBeep(720, 0.1);
@@ -327,8 +332,9 @@
       });
     } else if (info.riskLevel === "medium") {
       playBeep(420, 0.09);
+      if (state.level === "easy") state.score = Math.max(0, state.score - 15);
       state.feedbackPopups.push({
-        text: "MODERATE RISK",
+        text: state.level === "easy" ? "-15 MODERATE RISK" : "MODERATE RISK",
         color: "#ffd166",
         x: state.player.x,
         y: state.player.y - 62,
@@ -337,8 +343,9 @@
       });
     } else {
       playBeep(240, 0.14);
+      if (state.level === "easy") state.score = Math.max(0, state.score - 30);
       state.feedbackPopups.push({
-        text: "HIGH RISK — TRY SAFER!",
+        text: state.level === "easy" ? "-30 UNSAFE ROUTE!" : "HIGH RISK — TRY SAFER!",
         color: "#ff6b6b",
         x: state.player.x,
         y: state.player.y - 62,
@@ -347,19 +354,28 @@
       });
     }
 
+    if (state.score > state.bestScore) {
+      state.bestScore = state.score;
+      localStorage.setItem(STORAGE_KEY_BEST, Math.floor(state.bestScore).toString());
+    }
+
     if (state.trainingActive) {
       if (info.riskLevel === "low") {
         state.trainingSafePicks += 1;
         state.trainingTone = "good";
-        if (state.trainingSafePicks >= 2) {
-          state.trainingMessage = "Training complete! Keep choosing low-risk routes to stay safe.";
+        if (state.trainingSafePicks >= 3) {
           state.trainingActive = false;
+          ui.victoryScore.textContent = Math.floor(state.score).toString();
+          playBeep(880, 0.18);
+          setMode(GameState.VICTORY);
+          return;
         } else {
-          state.trainingMessage = "Nice! Low-risk paths keep avalanche danger low. Pick one more safe route!";
+          const remaining = 3 - state.trainingSafePicks;
+          state.trainingMessage = `Nice! +50 pts. Pick ${remaining} more safe ${remaining === 1 ? "route" : "routes"} to complete Level 1!`;
         }
       } else {
         state.trainingTone = "warn";
-        state.trainingMessage = "Watch out — that path raises avalanche exposure. Try the green LOW RISK route!";
+        state.trainingMessage = "Watch out — unsafe routes lose points! Try the green LOW RISK route.";
       }
     }
 
@@ -420,6 +436,7 @@
     ui.instructionsOverlay.classList.toggle("hidden", state.mode !== GameState.INSTRUCTIONS);
     ui.pauseOverlay.classList.toggle("hidden", state.mode !== GameState.PAUSED);
     ui.gameoverOverlay.classList.toggle("hidden", state.mode !== GameState.GAMEOVER);
+    ui.victoryOverlay.classList.toggle("hidden", state.mode !== GameState.VICTORY);
   }
 
   function setMode(nextMode) {
@@ -1486,6 +1503,11 @@
     ui.resumeBtn.addEventListener("click", togglePause);
     ui.restartBtn.addEventListener("click", startGame);
     ui.retryBtn.addEventListener("click", startGame);
+    ui.victoryReplayBtn.addEventListener("click", startGame);
+    ui.victoryMenuBtn.addEventListener("click", () => {
+      playBeep(440, 0.06);
+      setMode(GameState.MENU);
+    });
 
     window.addEventListener("keydown", (event) => {
       state.keys.add(event.code);
