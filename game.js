@@ -1201,6 +1201,38 @@
         ctx.fill();
       }
     } else if (type === "slope") {
+      // Animated avalanche snow-slide rushing across the danger zone
+      const slideProgress = (state.time * 0.55) % 1;
+      const waveX = startX + slideProgress * (TERRAIN_SEGMENT_WIDTH - 40);
+      const waveGroundY = getGroundY(waveX);
+
+      // Faint sweeping powder mist behind the avalanche wave
+      const mist = ctx.createLinearGradient(startX, 240, waveX + 40, waveGroundY);
+      mist.addColorStop(0, "rgba(235, 246, 255, 0)");
+      mist.addColorStop(0.55, "rgba(220, 240, 255, 0.22)");
+      mist.addColorStop(1, "rgba(245, 251, 255, 0.52)");
+      ctx.fillStyle = mist;
+      ctx.beginPath();
+      ctx.moveTo(startX, 260);
+      ctx.lineTo(waveX + 35, waveGroundY - 26);
+      ctx.lineTo(waveX + 35, waveGroundY + 12);
+      ctx.lineTo(startX, waveGroundY + 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // Billowing tumbling snow puffs along the avalanche front
+      for (let k = 0; k < 5; k++) {
+        const px = waveX - k * 24 + Math.sin(state.time * 8 + k) * 5;
+        const py = getGroundY(px) - 10 - k * 14 + Math.cos(state.time * 7 + k * 2) * 4;
+        const pr = 18 - k * 1.8;
+        if (px >= startX - 10 && px <= endX + 10) {
+          ctx.fillStyle = k === 0 ? "rgba(255, 255, 255, 0.9)" : `rgba(230, 244, 255, ${(0.72 - k * 0.1).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       // Warning chevron signposts for dangerous slope
       for (let offset = 80; offset < TERRAIN_SEGMENT_WIDTH - 50; offset += 150) {
         const sx = startX + offset;
