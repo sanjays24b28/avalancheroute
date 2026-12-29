@@ -23,6 +23,10 @@
       drag: 1.0,
       slopePull: 0,
       sprayRate: 0.65,
+      riskLevel: "low",
+      riskLabel: "LOW RISK",
+      riskBars: 1,
+      riskColor: "#5ce1a0",
     },
     slope: {
       key: "slope",
@@ -34,6 +38,10 @@
       drag: 0.92,
       slopePull: 65,
       sprayRate: 0.9,
+      riskLevel: "high",
+      riskLabel: "HIGH RISK",
+      riskBars: 3,
+      riskColor: "#ff6b6b",
     },
     rocky: {
       key: "rocky",
@@ -45,6 +53,10 @@
       drag: 1.08,
       slopePull: 0,
       sprayRate: 0.45,
+      riskLevel: "medium",
+      riskLabel: "MODERATE",
+      riskBars: 2,
+      riskColor: "#ffd166",
     },
     snow: {
       key: "snow",
@@ -56,6 +68,10 @@
       drag: 1.32,
       slopePull: -20,
       sprayRate: 1.0,
+      riskLevel: "medium",
+      riskLabel: "MODERATE",
+      riskBars: 2,
+      riskColor: "#ffd166",
     },
     protected: {
       key: "protected",
@@ -67,6 +83,10 @@
       drag: 0.96,
       slopePull: 12,
       sprayRate: 0.55,
+      riskLevel: "low",
+      riskLabel: "LOW RISK",
+      riskBars: 1,
+      riskColor: "#5ce1a0",
     },
   });
 
@@ -1043,39 +1063,83 @@
     );
 
     for (const opt of state.routeOptions) {
+      const info = TERRAIN_TYPES[opt.key] || TERRAIN_TYPES.safe;
       const isHovered = opt.index === state.hoveredRouteIndex;
       const isSelected = opt.selected;
+      const isSafe = info.riskLevel === "low";
+
+      // Soft outer glow on low-risk routes so safer paths stand out
+      if (isSafe) {
+        ctx.save();
+        ctx.shadowColor = "rgba(92, 225, 160, 0.55)";
+        ctx.shadowBlur = isHovered ? 18 : 10;
+      }
 
       ctx.fillStyle = isSelected
         ? "rgba(255, 255, 255, 0.24)"
         : isHovered
-          ? "rgba(18, 42, 64, 0.88)"
-          : "rgba(11, 22, 34, 0.72)";
+          ? "rgba(18, 42, 64, 0.9)"
+          : "rgba(11, 22, 34, 0.78)";
 
-      ctx.strokeStyle = isSelected || isHovered ? opt.color : "rgba(230, 244, 255, 0.28)";
-      ctx.lineWidth = isSelected ? 3 : isHovered ? 2.5 : 1.5;
+      ctx.strokeStyle = isSelected || isHovered ? info.riskColor : isSafe ? "rgba(92, 225, 160, 0.7)" : "rgba(230, 244, 255, 0.28)";
+      ctx.lineWidth = isSelected ? 3 : isHovered ? 2.5 : isSafe ? 2 : 1.5;
 
       ctx.beginPath();
       ctx.roundRect(opt.x, opt.y, opt.w, opt.h, 12);
       ctx.fill();
       ctx.stroke();
 
-      // Colored terrain dot / key badge
-      ctx.fillStyle = opt.color;
+      if (isSafe) ctx.restore();
+
+      // Key badge colored by risk level
+      ctx.fillStyle = info.riskColor;
       ctx.beginPath();
-      ctx.arc(opt.x + 22, opt.y + opt.h / 2, 10, 0, Math.PI * 2);
+      ctx.arc(opt.x + 20, opt.y + opt.h / 2, 10, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#081421";
       ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(String(opt.index + 1), opt.x + 22, opt.y + opt.h / 2 + 4);
+      ctx.fillText(String(opt.index + 1), opt.x + 20, opt.y + opt.h / 2 + 4);
 
       // Route name
       ctx.fillStyle = "#f2f9ff";
-      ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.font = "700 12.5px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText(opt.label, opt.x + 40, opt.y + opt.h / 2 + 5);
+      ctx.fillText(opt.label, opt.x + 36, opt.y + 22);
+
+      // 3-bar avalanche exposure meter
+      const barStartX = opt.x + 36;
+      const barY = opt.y + 33;
+      for (let b = 0; b < 3; b++) {
+        ctx.fillStyle = b < info.riskBars ? info.riskColor : "rgba(230, 244, 255, 0.18)";
+        ctx.beginPath();
+        ctx.roundRect(barStartX + b * 14, barY, 10, 8, 2);
+        ctx.fill();
+      }
+
+      // Risk label
+      ctx.fillStyle = info.riskColor;
+      ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(info.riskLabel, barStartX + 46, barY + 8);
       ctx.textAlign = "center";
+    }
+
+    // Legend below cards
+    const legendY = 382;
+    const items = [
+      { label: "Low Exposure", color: "#5ce1a0", x: LOGICAL_WIDTH / 2 - 140 },
+      { label: "Moderate", color: "#ffd166", x: LOGICAL_WIDTH / 2 },
+      { label: "High Exposure", color: "#ff6b6b", x: LOGICAL_WIDTH / 2 + 130 },
+    ];
+    ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+    for (const item of items) {
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.arc(item.x - 44, legendY - 4, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(230, 244, 255, 0.85)";
+      ctx.textAlign = "left";
+      ctx.fillText(item.label, item.x - 35, legendY);
     }
 
     ctx.restore();
