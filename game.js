@@ -163,6 +163,9 @@
     trainingMessage: "",
     trainingTone: "info",
     feedbackPopups: [],
+    blockers: [],
+    blockerSpawnTimer: 0,
+    hitCooldown: 0,
     player: {
       x: 240,
       y: 444,
@@ -491,6 +494,9 @@
           ? "Level 3: Summit Drop — extreme speed & storm conditions!"
           : "";
     state.feedbackPopups = [];
+    state.blockers = [];
+    state.blockerSpawnTimer = 2.0;
+    state.hitCooldown = 0;
     generateRouteOptions();
     resetPlayer();
     updateHUD();
@@ -549,6 +555,7 @@
     }
 
     updatePlayer(dt);
+    updateBlockers(dt);
     updateAvalancheDanger(dt);
     for (let i = state.feedbackPopups.length - 1; i >= 0; i--) {
       const pop = state.feedbackPopups[i];
@@ -563,6 +570,118 @@
       }
     }
     updateHUD();
+  }
+
+  function updateBlockers(dt) {
+    // Keep Level 1 calm and blocker-free for training
+    if (state.level === "easy") return;
+
+    if (state.hitCooldown > 0) {
+      state.hitCooldown = Math.max(0, state.hitCooldown - dt);
+    }
+
+    state.blockerSpawnTimer -= dt;
+    if (state.blockerSpawnTimer <= 0) {
+      const isIce = Math.random() > 0.45;
+      const radius = isIce ? 16 + Math.random() * 6 : 20 + Math.random() * 7;
+      const baseSpeed = state.level === "hard" ? 310 : 230;
+      state.blockers.push({
+        x: LOGICAL_WIDTH + radius + 20,
+        radius,
+        speed: baseSpeed + Math.random() * 70,
+        rotation: 0,
+        type: isIce ? "ice" : "snowball",
+      });
+      state.blockerSpawnTimer =
+        state.level === "hard"
+          ? 1.5 + Math.random() * 1.1
+          : 2.3 + Math.random() * 1.4;
+    }
+
+    const p = state.player;
+    for (let i = state.blockers.length - 1; i >= 0; i--) {
+      const b = state.blockers[i];
+      b.x -= b.speed * dt;
+      b.rotation -= (b.speed / b.radius) * dt * 0.65;
+
+      const by = getGroundY(b.x) - b.radius + 4;
+      const dx = p.x - b.x;
+      const dy = p.y - 22 - by;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < b.radius + 16 && state.hitCooldown === 0) {
+        state.hitCooldown = 1.1;
+        state.dangerLevel = Math.min(100, state.dangerLevel + 18);
+        state.score = Math.max(0, state.score - 25);
+        playBeep(170, 0.16);
+        state.feedbackPopups.push({
+          text: "BLOCKED! +18% DANGER",
+          color: "#ff6b6b",
+          x: p.x,
+          y: p.y - 64,
+          life: 1.2,
+          maxLife: 1.2,
+        });
+      }
+
+      if (b.x < -b.radius - 40) {
+        state.blockers.splice(i, 1);
+      }
+    }
+  }
+
+  function drawBlockers() {
+    for (const b of state.blockers) {
+      const groundY = getGroundY(b.x);
+      const by = groundY - b.radius + 4;
+
+      // Ground shadow
+      ctx.fillStyle = "rgba(11, 22, 34, 0.25)";
+      ctx.beginPath();
+      ctx.ellipse(b.x, groundY + 4, b.radius * 0.9, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(b.x, by);
+      ctx.rotate(b.rotation);
+
+      if (b.type === "snowball") {
+        ctx.fillStyle = "#eef7ff";
+        ctx.strokeStyle = "#b8d4e8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Swirling snow patches
+        ctx.fillStyle = "rgba(155, 195, 222, 0.55)";
+        ctx.beginPath();
+        ctx.arc(-b.radius * 0.3, -b.radius * 0.2, b.radius * 0.28, 0, Math.PI * 2);
+        ctx.arc(b.radius * 0.25, b.radius * 0.28, b.radius * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Jagged ice boulder
+        ctx.fillStyle = "#6aa7cc";
+        ctx.strokeStyle = "#d9f0ff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const sides = 7;
+        for (let s = 0; s < sides; s++) {
+          const angle = (s / sides) * Math.PI * 2;
+          const r = b.radius * (s % 2 === 0 ? 1.0 : 0.78);
+          const px = Math.cos(angle) * r;
+          const py = Math.sin(angle) * r;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
   }
 
   function updateAvalancheDanger(dt) {
@@ -1483,6 +1602,7 @@
     drawBackground();
     if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
       drawRouteOptions();
+      drawBlockers();
       drawPlayer();
       drawFeedbackPopups();
       drawAvalancheWarnings();
