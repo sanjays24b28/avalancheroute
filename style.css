@@ -69,9 +69,54 @@ body {
 }
 
 .hud-terrain {
-  font-size: 0.98rem;
+  font-size: 0.92rem;
   color: var(--ice-accent);
   white-space: nowrap;
+}
+
+.hud-compact {
+  font-size: 0.98rem;
+  white-space: nowrap;
+}
+
+.hud-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  width: fit-content;
+}
+
+.hud-safe {
+  background: rgba(92, 225, 160, 0.2);
+  color: #5ce1a0;
+  border: 1px solid rgba(92, 225, 160, 0.45);
+}
+
+.hud-moderate {
+  background: rgba(255, 209, 102, 0.2);
+  color: #ffd166;
+  border: 1px solid rgba(255, 209, 102, 0.45);
+}
+
+.hud-danger {
+  background: rgba(255, 107, 107, 0.22);
+  color: #ff6b6b;
+  border: 1px solid rgba(255, 107, 107, 0.5);
+}
+
+@media (max-width: 820px) {
+  .hud {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .hud-hide-sm {
+    display: none;
+  }
 }
 
 .hud-btn {

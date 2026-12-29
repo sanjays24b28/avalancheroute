@@ -106,7 +106,12 @@
   const ctx = canvas.getContext("2d");
 
   const ui = {
+    level: document.getElementById("hud-level"),
     terrain: document.getElementById("hud-terrain"),
+    timer: document.getElementById("hud-timer"),
+    safety: document.getElementById("hud-safety"),
+    danger: document.getElementById("hud-danger"),
+    progress: document.getElementById("hud-progress"),
     distance: document.getElementById("hud-distance"),
     score: document.getElementById("hud-score"),
     best: document.getElementById("hud-best"),
@@ -472,11 +477,47 @@
 
   function updateHUD() {
     const t = TERRAIN_TYPES[state.currentTerrain] || TERRAIN_TYPES.safe;
+    const lvlInfo = LEVELS[state.level] || LEVELS.easy;
+    const lvlNum = state.level === "hard" ? "L3" : state.level === "medium" ? "L2" : "L1";
+
+    if (ui.level) ui.level.textContent = `${lvlNum} · ${lvlInfo.label}`;
     if (ui.terrain) {
       ui.terrain.textContent = t.label;
       ui.terrain.style.color = t.color;
     }
-    ui.distance.textContent = `${Math.floor(state.distance)} m`;
+    if (ui.timer) {
+      ui.timer.textContent =
+        state.level === "easy" || state.routeTimerMax <= 0
+          ? "No Limit"
+          : `${Math.max(0, state.routeTimer).toFixed(1)}s`;
+      ui.timer.style.color =
+        state.level !== "easy" && state.routeTimer <= 2.0 ? "#ff6b6b" : "#e6f4ff";
+    }
+    if (ui.safety) {
+      ui.safety.classList.remove("hud-safe", "hud-moderate", "hud-danger");
+      if (t.riskLevel === "low") {
+        ui.safety.textContent = "Safe";
+        ui.safety.classList.add("hud-safe");
+      } else if (t.riskLevel === "medium") {
+        ui.safety.textContent = "Moderate";
+        ui.safety.classList.add("hud-moderate");
+      } else {
+        ui.safety.textContent = "Unsafe";
+        ui.safety.classList.add("hud-danger");
+      }
+    }
+    if (ui.danger) {
+      const pct = Math.round(state.dangerLevel);
+      ui.danger.textContent = `${pct}%`;
+      ui.danger.style.color = pct >= 65 ? "#ff6b6b" : pct >= 35 ? "#ffd166" : "#5ce1a0";
+    }
+    if (ui.progress) {
+      ui.progress.textContent =
+        state.level === "easy"
+          ? `${Math.min(3, state.trainingSafePicks)} / 3 Safe`
+          : `${Math.floor(state.distance)} m`;
+    }
+    if (ui.distance) ui.distance.textContent = `${Math.floor(state.distance)} m`;
     ui.score.textContent = Math.floor(state.score).toString();
     ui.best.textContent = Math.floor(state.bestScore).toString();
     ui.pauseBtn.disabled = state.mode !== GameState.PLAYING && state.mode !== GameState.PAUSED;
