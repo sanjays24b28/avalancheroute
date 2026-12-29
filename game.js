@@ -4,9 +4,17 @@
   const LOGICAL_WIDTH = 960;
   const LOGICAL_HEIGHT = 540;
   const STORAGE_KEY_BEST = "avalancheroute_best_score";
+  const STORAGE_KEY_SOUND = "avalancheroute_sound_enabled";
+
+  const LEVELS = Object.freeze({
+    easy: { label: "Blue Ridge", speed: 12, multiplier: 1 },
+    medium: { label: "Glacier Pass", speed: 17, multiplier: 1.5 },
+    hard: { label: "Summit Drop", speed: 23, multiplier: 2.2 },
+  });
 
   const GameState = Object.freeze({
     MENU: "menu",
+    INSTRUCTIONS: "instructions",
     PLAYING: "playing",
     PAUSED: "paused",
     GAMEOVER: "gameover",
@@ -21,17 +29,27 @@
     best: document.getElementById("hud-best"),
     pauseBtn: document.getElementById("btn-pause"),
     startBtn: document.getElementById("btn-start"),
+    instructionsBtn: document.getElementById("btn-instructions"),
+    backMenuBtn: document.getElementById("btn-back-menu"),
+    soundBtn: document.getElementById("btn-sound"),
+    soundIcon: document.getElementById("sound-icon"),
+    soundLabel: document.getElementById("sound-label"),
+    levelButtons: document.querySelectorAll(".level-btn"),
+    selectedLevelLabel: document.getElementById("selected-level-label"),
     resumeBtn: document.getElementById("btn-resume"),
     restartBtn: document.getElementById("btn-restart"),
     retryBtn: document.getElementById("btn-retry"),
     finalScore: document.getElementById("final-score"),
     menuOverlay: document.getElementById("overlay-menu"),
+    instructionsOverlay: document.getElementById("overlay-instructions"),
     pauseOverlay: document.getElementById("overlay-pause"),
     gameoverOverlay: document.getElementById("overlay-gameover"),
   };
 
   const state = {
     mode: GameState.MENU,
+    level: "easy",
+    soundEnabled: localStorage.getItem(STORAGE_KEY_SOUND) !== "false",
     score: 0,
     distance: 0,
     bestScore: Number(localStorage.getItem(STORAGE_KEY_BEST)) || 0,
@@ -39,7 +57,51 @@
     rafId: null,
     keys: new Set(),
     snowflakes: [],
+    audioCtx: null,
   };
+
+  function playBeep(freq = 520, duration = 0.07) {
+    if (!state.soundEnabled) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!state.audioCtx) state.audioCtx = new AudioCtx();
+    if (state.audioCtx.state === "suspended") {
+      state.audioCtx.resume().catch(() => {});
+    }
+    const osc = state.audioCtx.createOscillator();
+    const gain = state.audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.06, state.audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(state.audioCtx.destination);
+    osc.start();
+    osc.stop(state.audioCtx.currentTime + duration);
+  }
+
+  function updateSoundUI() {
+    ui.soundIcon.textContent = state.soundEnabled ? "🔊" : "🔇";
+    ui.soundLabel.textContent = state.soundEnabled ? "Sound: On" : "Sound: Off";
+    ui.soundBtn.setAttribute("aria-pressed", String(state.soundEnabled));
+  }
+
+  function toggleSound() {
+    state.soundEnabled = !state.soundEnabled;
+    localStorage.setItem(STORAGE_KEY_SOUND, String(state.soundEnabled));
+    updateSoundUI();
+    if (state.soundEnabled) playBeep(620, 0.08);
+  }
+
+  function selectLevel(levelKey) {
+    if (!LEVELS[levelKey]) return;
+    state.level = levelKey;
+    ui.levelButtons.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.level === levelKey);
+    });
+    ui.selectedLevelLabel.textContent = LEVELS[levelKey].label;
+    playBeep(440, 0.06);
+  }
 
   function setupCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -69,6 +131,7 @@
 
   function syncOverlays() {
     ui.menuOverlay.classList.toggle("hidden", state.mode !== GameState.MENU);
+    ui.instructionsOverlay.classList.toggle("hidden", state.mode !== GameState.INSTRUCTIONS);
     ui.pauseOverlay.classList.toggle("hidden", state.mode !== GameState.PAUSED);
     ui.gameoverOverlay.classList.toggle("hidden", state.mode !== GameState.GAMEOVER);
   }
@@ -86,6 +149,7 @@
   }
 
   function startGame() {
+    playBeep(660, 0.1);
     resetRun();
     state.lastTimestamp = performance.now();
     setMode(GameState.PLAYING);
@@ -118,9 +182,10 @@
 
     if (state.mode !== GameState.PLAYING) return;
 
-    // Placeholder progression loop (gameplay entities will be added in Phase 2)
-    state.distance += dt * 12;
-    state.score = state.distance * 10;
+    // Placeholder progression loop (gameplay entities will be added in Phase 3)
+    const activeLevel = LEVELS[state.level] || LEVELS.easy;
+    state.distance += dt * activeLevel.speed;
+    state.score = state.distance * 10 * activeLevel.multiplier;
     if (state.score > state.bestScore) {
       state.bestScore = state.score;
       localStorage.setItem(STORAGE_KEY_BEST, Math.floor(state.bestScore).toString());
@@ -211,6 +276,19 @@
 
   function bindEvents() {
     ui.startBtn.addEventListener("click", startGame);
+    ui.instructionsBtn.addEventListener("click", () => {
+      playBeep(500, 0.06);
+      setMode(GameState.INSTRUCTIONS);
+    });
+    ui.backMenuBtn.addEventListener("click", () => {
+      playBeep(420, 0.06);
+      setMode(GameState.MENU);
+    });
+    ui.soundBtn.addEventListener("click", toggleSound);
+    ui.levelButtons.forEach((btn) => {
+      btn.addEventListener("click", () => selectLevel(btn.dataset.level));
+    });
+
     ui.pauseBtn.addEventListener("click", togglePause);
     ui.resumeBtn.addEventListener("click", togglePause);
     ui.restartBtn.addEventListener("click", startGame);
@@ -218,6 +296,11 @@
 
     window.addEventListener("keydown", (event) => {
       state.keys.add(event.code);
+
+      if (event.code === "Escape" && state.mode === GameState.INSTRUCTIONS) {
+        setMode(GameState.MENU);
+        return;
+      }
 
       if (event.code === "KeyP" || event.code === "Escape") {
         if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
@@ -236,6 +319,7 @@
   function init() {
     setupCanvas();
     createSnowflakes();
+    updateSoundUI();
     bindEvents();
     setMode(GameState.MENU);
     state.lastTimestamp = performance.now();
