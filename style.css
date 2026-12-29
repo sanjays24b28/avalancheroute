@@ -119,6 +119,83 @@ body {
   }
 }
 
+/* Mobile / Touch Controls */
+.touch-controls {
+  display: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 4px 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-btn {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  background: rgba(16, 34, 52, 0.82);
+  color: var(--ice-light);
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s ease, transform 0.08s ease;
+}
+
+.touch-btn:active {
+  background: rgba(86, 204, 242, 0.35);
+  transform: scale(0.97);
+}
+
+.touch-jump {
+  flex: 1.4;
+  background: linear-gradient(135deg, rgba(86, 204, 242, 0.3), rgba(47, 128, 237, 0.3));
+  border-color: rgba(86, 204, 242, 0.55);
+}
+
+#game-canvas {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (hover: none) and (pointer: coarse), (max-width: 820px) {
+  .touch-controls {
+    display: flex;
+  }
+}
+
+@media (max-width: 560px) {
+  .game-wrapper {
+    width: 98vw;
+    gap: 8px;
+  }
+
+  .menu-card {
+    padding: 18px 16px;
+    gap: 10px;
+  }
+
+  .level-buttons {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .level-btn {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 8px 12px;
+  }
+
+  .overlay-actions,
+  .menu-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
 .hud-btn {
   padding: 8px 16px;
   border-radius: 8px;

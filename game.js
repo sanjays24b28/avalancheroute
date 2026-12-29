@@ -136,6 +136,9 @@
     nextLevelBtn: document.getElementById("btn-next-level"),
     victoryReplayBtn: document.getElementById("btn-victory-replay"),
     victoryMenuBtn: document.getElementById("btn-victory-menu"),
+    touchLeft: document.getElementById("touch-left"),
+    touchRight: document.getElementById("touch-right"),
+    touchJump: document.getElementById("touch-jump"),
     menuOverlay: document.getElementById("overlay-menu"),
     instructionsOverlay: document.getElementById("overlay-instructions"),
     pauseOverlay: document.getElementById("overlay-pause"),
@@ -2057,6 +2060,26 @@
     });
 
     window.addEventListener("resize", setupCanvas);
+
+    // Mobile touch / pointer hold controls mapped to existing input keys
+    const bindHold = (el, keyCode) => {
+      if (!el) return;
+      const press = (e) => {
+        e.preventDefault();
+        state.keys.add(keyCode);
+      };
+      const release = () => {
+        state.keys.delete(keyCode);
+      };
+      el.addEventListener("pointerdown", press);
+      el.addEventListener("pointerup", release);
+      el.addEventListener("pointercancel", release);
+      el.addEventListener("pointerleave", release);
+    };
+
+    bindHold(ui.touchLeft, "ArrowLeft");
+    bindHold(ui.touchRight, "ArrowRight");
+    bindHold(ui.touchJump, "Space");
   }
 
   function init() {
