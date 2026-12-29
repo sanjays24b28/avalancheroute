@@ -60,6 +60,18 @@
     stars: [],
     treesFar: [],
     treesNear: [],
+    sprayParticles: [],
+    player: {
+      x: 240,
+      y: 444,
+      vx: 0,
+      vy: 0,
+      jumpOffset: 0,
+      grounded: true,
+      tilt: 0,
+      squash: 1,
+      scarfPhase: 0,
+    },
     scrollX: 0,
     time: 0,
     audioCtx: null,
@@ -175,9 +187,27 @@
     updateHUD();
   }
 
+  function getGroundY(screenX) {
+    return 444 + Math.sin((screenX + state.scrollX * 0.65) * 0.012) * 6;
+  }
+
+  function resetPlayer() {
+    state.player.x = 240;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.jumpOffset = 0;
+    state.player.grounded = true;
+    state.player.tilt = 0;
+    state.player.squash = 1;
+    state.player.scarfPhase = 0;
+    state.player.y = getGroundY(state.player.x);
+    state.sprayParticles = [];
+  }
+
   function resetRun() {
     state.score = 0;
     state.distance = 0;
+    resetPlayer();
     updateHUD();
   }
 
@@ -231,7 +261,87 @@
       state.bestScore = state.score;
       localStorage.setItem(STORAGE_KEY_BEST, Math.floor(state.bestScore).toString());
     }
+
+    updatePlayer(dt);
     updateHUD();
+  }
+
+  function updatePlayer(dt) {
+    const p = state.player;
+    const moveLeft = state.keys.has("ArrowLeft") || state.keys.has("KeyA");
+    const moveRight = state.keys.has("ArrowRight") || state.keys.has("KeyD");
+    const inputX = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+
+    // Smooth horizontal acceleration & damping
+    const maxSpeed = 290;
+    const accel = 1600;
+    const friction = 9;
+    if (inputX !== 0) {
+      p.vx += inputX * accel * dt;
+      p.vx = Math.max(-maxSpeed, Math.min(maxSpeed, p.vx));
+    } else {
+      p.vx -= p.vx * Math.min(1, friction * dt);
+      if (Math.abs(p.vx) < 2) p.vx = 0;
+    }
+
+    p.x += p.vx * dt;
+    p.x = Math.max(90, Math.min(LOGICAL_WIDTH - 90, p.x));
+
+    // Jump physics
+    const jumpPressed =
+      state.keys.has("Space") || state.keys.has("ArrowUp") || state.keys.has("KeyW");
+    if (jumpPressed && p.grounded) {
+      p.vy = -440;
+      p.grounded = false;
+      p.squash = 1.18;
+      playBeep(560, 0.08);
+    }
+
+    const gravity = 1280;
+    if (!p.grounded) {
+      p.vy += gravity * dt;
+      p.jumpOffset += p.vy * dt;
+      if (p.jumpOffset >= 0) {
+        p.jumpOffset = 0;
+        p.vy = 0;
+        p.grounded = true;
+        p.squash = 0.84;
+      }
+    }
+
+    // Smoothly return squash/stretch to 1
+    p.squash += (1 - p.squash) * Math.min(1, dt * 12);
+
+    // Follow ground slope + smooth body tilt
+    const groundY = getGroundY(p.x);
+    p.y = groundY + p.jumpOffset;
+    const targetTilt = p.grounded
+      ? (p.vx / maxSpeed) * 0.22 + 0.05
+      : Math.max(-0.28, Math.min(0.28, p.vy * 0.00045));
+    p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 10);
+    p.scarfPhase += dt * (p.grounded ? 11 : 15);
+
+    // Snow spray particles when grounded
+    if (p.grounded && Math.random() < 0.75) {
+      state.sprayParticles.push({
+        x: p.x - 16 + (Math.random() - 0.5) * 8,
+        y: groundY - 2,
+        vx: -85 - Math.random() * 90,
+        vy: -25 - Math.random() * 55,
+        radius: 1.8 + Math.random() * 2.8,
+        life: 0.35 + Math.random() * 0.25,
+        maxLife: 0.6,
+      });
+    }
+
+    for (let i = state.sprayParticles.length - 1; i >= 0; i--) {
+      const s = state.sprayParticles[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vy += 180 * dt;
+      s.life -= dt;
+      if (s.life <= 0) state.sprayParticles.splice(i, 1);
+    }
   }
 
   function drawSkyAndAtmosphere() {
@@ -497,19 +607,133 @@
     }
   }
 
+  function drawPlayer() {
+    const p = state.player;
+    const groundY = getGroundY(p.x);
+    const heightRatio = Math.max(0.35, 1 + p.jumpOffset / 160);
+
+    // Ground shadow (shrinks while jumping)
+    ctx.fillStyle = "rgba(18, 52, 74, 0.22)";
+    ctx.beginPath();
+    ctx.ellipse(p.x, groundY + 3, 24 * heightRatio, 5.5 * heightRatio, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Snow spray behind skis
+    for (const s of state.sprayParticles) {
+      const alpha = Math.max(0, s.life / s.maxLife) * 0.85;
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const bob = p.grounded ? Math.sin(state.time * 13) * 1.8 : 0;
+
+    ctx.save();
+    ctx.translate(p.x, p.y + bob);
+    ctx.rotate(p.tilt);
+    ctx.scale(1 / Math.sqrt(p.squash), p.squash);
+
+    // Snowboard / skis
+    ctx.strokeStyle = "#12263a";
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-22, 0);
+    ctx.lineTo(18, 0);
+    ctx.quadraticCurveTo(25, -1, 27, -7);
+    ctx.stroke();
+
+    // Flowing scarf (animated wave)
+    const w1 = Math.sin(p.scarfPhase) * 4;
+    const w2 = Math.cos(p.scarfPhase * 1.1) * 5;
+    ctx.strokeStyle = "#ff5e5b";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-4, -36);
+    ctx.bezierCurveTo(-16, -34 + w1, -26, -30 + w2, -36, -26 + w1);
+    ctx.stroke();
+
+    // Legs (bent in riding stance)
+    ctx.strokeStyle = "#1c3144";
+    ctx.lineWidth = 7;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(-6, -18);
+    ctx.lineTo(-2, -10);
+    ctx.lineTo(-6, -2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(4, -18);
+    ctx.lineTo(9, -10);
+    ctx.lineTo(7, -2);
+    ctx.stroke();
+
+    // Torso (winter parka)
+    ctx.fillStyle = "#2f80ed";
+    ctx.beginPath();
+    ctx.roundRect(-10, -39, 20, 24, 8);
+    ctx.fill();
+
+    // Jacket highlight stripe
+    ctx.fillStyle = "#56ccf2";
+    ctx.fillRect(-4, -35, 10, 6);
+
+    // Ski pole / arm
+    ctx.strokeStyle = "#e6f4ff";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(6, -28);
+    ctx.lineTo(-18, -14);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#1f5ec2";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(2, -31);
+    ctx.lineTo(11, -24);
+    ctx.stroke();
+
+    // Head + helmet
+    ctx.fillStyle = "#f2c6a0";
+    ctx.beginPath();
+    ctx.arc(1, -46, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#0e2438";
+    ctx.beginPath();
+    ctx.arc(0, -48, 10, Math.PI, Math.PI * 2.05);
+    ctx.closePath();
+    ctx.fill();
+
+    // Goggles
+    ctx.fillStyle = "#56ccf2";
+    ctx.beginPath();
+    ctx.roundRect(1, -50, 9, 5, 2.5);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     drawBackground();
+    if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
+      drawPlayer();
+    }
     drawSnow();
 
     if (state.mode === GameState.PLAYING) {
       ctx.fillStyle = "rgba(11, 22, 34, 0.55)";
-      ctx.font = "600 15px 'Segoe UI', system-ui, sans-serif";
+      ctx.font = "600 14px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(
-        "Snowy mountain environment ready — next up: Phase 4 gameplay!",
+        "← / → or A / D to carve  •  Space / W / ↑ to jump",
         LOGICAL_WIDTH / 2,
-        LOGICAL_HEIGHT - 28
+        LOGICAL_HEIGHT - 18
       );
     }
   }
@@ -571,6 +795,7 @@
     createStars();
     createTrees();
     createSnowflakes();
+    resetPlayer();
     updateSoundUI();
     bindEvents();
     setMode(GameState.MENU);
