@@ -125,6 +125,11 @@
     sprayParticles: [],
     terrainSegments: [],
     currentTerrain: "safe",
+    routeOptions: [],
+    routeCooldown: 0,
+    routeFlashTimer: 0,
+    hoveredRouteIndex: -1,
+    nextForcedTerrain: null,
     player: {
       x: 240,
       y: 444,
@@ -230,7 +235,84 @@
     }));
   }
 
+  function generateRouteOptions() {
+    // Always offer 3 distinct terrain paths (including at least one safe/protected option)
+    const allKeys = Object.keys(TERRAIN_TYPES);
+    const picked = [];
+    const safePool = ["safe", "protected"];
+    picked.push(safePool[Math.floor(Math.random() * safePool.length)]);
+    while (picked.length < 3) {
+      const candidate = allKeys[Math.floor(Math.random() * allKeys.length)];
+      if (!picked.includes(candidate)) picked.push(candidate);
+    }
+
+    const cardWidth = 176;
+    const cardHeight = 56;
+    const gap = 22;
+    const totalWidth = picked.length * cardWidth + (picked.length - 1) * gap;
+    const startX = (LOGICAL_WIDTH - totalWidth) / 2;
+    const y = 310;
+
+    state.routeOptions = picked.map((key, index) => ({
+      index,
+      key,
+      label: TERRAIN_TYPES[key].label,
+      color: TERRAIN_TYPES[key].color,
+      x: startX + index * (cardWidth + gap),
+      y,
+      w: cardWidth,
+      h: cardHeight,
+      selected: false,
+    }));
+  }
+
+  function selectRoute(index) {
+    if (state.mode !== GameState.PLAYING) return;
+    const option = state.routeOptions[index];
+    if (!option) return;
+
+    state.routeOptions.forEach((opt, i) => {
+      opt.selected = i === index;
+    });
+
+    // Switch active terrain immediately to the chosen route
+    state.currentTerrain = option.key;
+    state.nextForcedTerrain = option.key;
+    state.routeFlashTimer = 0.65;
+
+    // Gently nudge player toward the chosen route's lane
+    const laneCenter = option.x + option.w / 2;
+    const deltaX = laneCenter - state.player.x;
+    state.player.vx += Math.max(-220, Math.min(220, deltaX * 0.9));
+
+    playBeep(580, 0.08);
+    updateHUD();
+  }
+
+  function getCanvasCoords(event) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = LOGICAL_WIDTH / rect.width;
+    const scaleY = LOGICAL_HEIGHT / rect.height;
+    return {
+      x: (event.clientX - rect.left) * scaleX,
+      y: (event.clientY - rect.top) * scaleY,
+    };
+  }
+
+  function hitTestRoute(x, y) {
+    for (let i = 0; i < state.routeOptions.length; i++) {
+      const opt = state.routeOptions[i];
+      if (x >= opt.x && x <= opt.x + opt.w && y >= opt.y && y <= opt.y + opt.h) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   function getTerrainAt(screenX) {
+    if (state.nextForcedTerrain && TERRAIN_TYPES[state.nextForcedTerrain]) {
+      return TERRAIN_TYPES[state.nextForcedTerrain];
+    }
     const worldX = screenX + state.scrollX * 0.65;
     const idx = Math.floor(Math.max(0, worldX) / TERRAIN_SEGMENT_WIDTH);
     const key = TERRAIN_SEQUENCE[idx % TERRAIN_SEQUENCE.length];
@@ -284,6 +366,11 @@
     state.score = 0;
     state.distance = 0;
     state.currentTerrain = "safe";
+    state.nextForcedTerrain = null;
+    state.routeCooldown = 0;
+    state.routeFlashTimer = 0;
+    state.hoveredRouteIndex = -1;
+    generateRouteOptions();
     resetPlayer();
     updateHUD();
   }
@@ -340,6 +427,12 @@
     }
 
     updatePlayer(dt);
+    if (state.routeFlashTimer > 0) {
+      state.routeFlashTimer = Math.max(0, state.routeFlashTimer - dt);
+      if (state.routeFlashTimer === 0) {
+        generateRouteOptions();
+      }
+    }
     updateHUD();
   }
 
@@ -934,10 +1027,65 @@
     ctx.restore();
   }
 
+  function drawRouteOptions() {
+    if (state.mode !== GameState.PLAYING && state.mode !== GameState.PAUSED) return;
+
+    ctx.save();
+    ctx.textAlign = "center";
+
+    // Subtle label above route buttons
+    ctx.fillStyle = "rgba(230, 244, 255, 0.85)";
+    ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      "TAP OR CLICK A ROUTE PATH (OR PRESS 1 / 2 / 3)",
+      LOGICAL_WIDTH / 2,
+      298
+    );
+
+    for (const opt of state.routeOptions) {
+      const isHovered = opt.index === state.hoveredRouteIndex;
+      const isSelected = opt.selected;
+
+      ctx.fillStyle = isSelected
+        ? "rgba(255, 255, 255, 0.24)"
+        : isHovered
+          ? "rgba(18, 42, 64, 0.88)"
+          : "rgba(11, 22, 34, 0.72)";
+
+      ctx.strokeStyle = isSelected || isHovered ? opt.color : "rgba(230, 244, 255, 0.28)";
+      ctx.lineWidth = isSelected ? 3 : isHovered ? 2.5 : 1.5;
+
+      ctx.beginPath();
+      ctx.roundRect(opt.x, opt.y, opt.w, opt.h, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      // Colored terrain dot / key badge
+      ctx.fillStyle = opt.color;
+      ctx.beginPath();
+      ctx.arc(opt.x + 22, opt.y + opt.h / 2, 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#081421";
+      ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(String(opt.index + 1), opt.x + 22, opt.y + opt.h / 2 + 4);
+
+      // Route name
+      ctx.fillStyle = "#f2f9ff";
+      ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(opt.label, opt.x + 40, opt.y + opt.h / 2 + 5);
+      ctx.textAlign = "center";
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     drawBackground();
     if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
+      drawRouteOptions();
       drawPlayer();
     }
     drawSnow();
@@ -947,7 +1095,7 @@
       ctx.font = "600 14px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(
-        "← / → or A / D to carve  •  Space / W / ↑ to jump",
+        "Click/Tap a Route Path (1-3)  •  ← / → or A / D to carve  •  Space / W / ↑ to jump",
         LOGICAL_WIDTH / 2,
         LOGICAL_HEIGHT - 18
       );
@@ -987,6 +1135,12 @@
     window.addEventListener("keydown", (event) => {
       state.keys.add(event.code);
 
+      if (state.mode === GameState.PLAYING) {
+        if (event.code === "Digit1") selectRoute(0);
+        else if (event.code === "Digit2") selectRoute(1);
+        else if (event.code === "Digit3") selectRoute(2);
+      }
+
       if (event.code === "Escape" && state.mode === GameState.INSTRUCTIONS) {
         setMode(GameState.MENU);
         return;
@@ -996,6 +1150,27 @@
         if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
           togglePause();
         }
+      }
+    });
+
+    canvas.addEventListener("pointermove", (event) => {
+      if (state.mode !== GameState.PLAYING) {
+        state.hoveredRouteIndex = -1;
+        canvas.style.cursor = "default";
+        return;
+      }
+      const { x, y } = getCanvasCoords(event);
+      const hit = hitTestRoute(x, y);
+      state.hoveredRouteIndex = hit;
+      canvas.style.cursor = hit !== -1 ? "pointer" : "default";
+    });
+
+    canvas.addEventListener("pointerdown", (event) => {
+      if (state.mode !== GameState.PLAYING) return;
+      const { x, y } = getCanvasCoords(event);
+      const hit = hitTestRoute(x, y);
+      if (hit !== -1) {
+        selectRoute(hit);
       }
     });
 
