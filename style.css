@@ -68,6 +68,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.hud-terrain {
+  font-size: 0.98rem;
+  color: var(--ice-accent);
+  white-space: nowrap;
+}
+
 .hud-btn {
   padding: 8px 16px;
   border-radius: 8px;

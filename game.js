@@ -12,6 +12,67 @@
     hard: { label: "Summit Drop", speed: 23, multiplier: 2.2 },
   });
 
+  const TERRAIN_TYPES = Object.freeze({
+    safe: {
+      key: "safe",
+      label: "Safe Terrain",
+      color: "#56ccf2",
+      topColor: "#f2f9ff",
+      midColor: "#d8ecfb",
+      bottomColor: "#a7cbe6",
+      drag: 1.0,
+      slopePull: 0,
+      sprayRate: 0.65,
+    },
+    slope: {
+      key: "slope",
+      label: "Dangerous Slope",
+      color: "#ff6b6b",
+      topColor: "#dff3ff",
+      midColor: "#b8ddf5",
+      bottomColor: "#7eaed1",
+      drag: 0.92,
+      slopePull: 65,
+      sprayRate: 0.9,
+    },
+    rocky: {
+      key: "rocky",
+      label: "Rocky Area",
+      color: "#b8c7d4",
+      topColor: "#dce6ee",
+      midColor: "#b6c5d1",
+      bottomColor: "#7c8e9e",
+      drag: 1.08,
+      slopePull: 0,
+      sprayRate: 0.45,
+    },
+    snow: {
+      key: "snow",
+      label: "Snow-Covered Path",
+      color: "#e6f4ff",
+      topColor: "#ffffff",
+      midColor: "#e6f3fc",
+      bottomColor: "#c2ddf0",
+      drag: 1.32,
+      slopePull: -20,
+      sprayRate: 1.0,
+    },
+    protected: {
+      key: "protected",
+      label: "Protected Route",
+      color: "#5ce1a0",
+      topColor: "#eefaf5",
+      midColor: "#ccebe0",
+      bottomColor: "#92c4b4",
+      drag: 0.96,
+      slopePull: 12,
+      sprayRate: 0.55,
+    },
+  });
+
+  const TERRAIN_SEQUENCE = ["safe", "snow", "rocky", "slope", "protected"];
+  const TERRAIN_SEGMENT_WIDTH = 420;
+
   const GameState = Object.freeze({
     MENU: "menu",
     INSTRUCTIONS: "instructions",
@@ -24,6 +85,7 @@
   const ctx = canvas.getContext("2d");
 
   const ui = {
+    terrain: document.getElementById("hud-terrain"),
     distance: document.getElementById("hud-distance"),
     score: document.getElementById("hud-score"),
     best: document.getElementById("hud-best"),
@@ -61,6 +123,8 @@
     treesFar: [],
     treesNear: [],
     sprayParticles: [],
+    terrainSegments: [],
+    currentTerrain: "safe",
     player: {
       x: 240,
       y: 444,
@@ -166,7 +230,19 @@
     }));
   }
 
+  function getTerrainAt(screenX) {
+    const worldX = screenX + state.scrollX * 0.65;
+    const idx = Math.floor(Math.max(0, worldX) / TERRAIN_SEGMENT_WIDTH);
+    const key = TERRAIN_SEQUENCE[idx % TERRAIN_SEQUENCE.length];
+    return TERRAIN_TYPES[key] || TERRAIN_TYPES.safe;
+  }
+
   function updateHUD() {
+    const t = TERRAIN_TYPES[state.currentTerrain] || TERRAIN_TYPES.safe;
+    if (ui.terrain) {
+      ui.terrain.textContent = t.label;
+      ui.terrain.style.color = t.color;
+    }
     ui.distance.textContent = `${Math.floor(state.distance)} m`;
     ui.score.textContent = Math.floor(state.score).toString();
     ui.best.textContent = Math.floor(state.bestScore).toString();
@@ -207,6 +283,7 @@
   function resetRun() {
     state.score = 0;
     state.distance = 0;
+    state.currentTerrain = "safe";
     resetPlayer();
     updateHUD();
   }
@@ -272,10 +349,13 @@
     const moveRight = state.keys.has("ArrowRight") || state.keys.has("KeyD");
     const inputX = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
 
-    // Smooth horizontal acceleration & damping
+    const terrain = getTerrainAt(p.x);
+    state.currentTerrain = terrain.key;
+
+    // Smooth horizontal acceleration & damping (modified by terrain)
     const maxSpeed = 290;
     const accel = 1600;
-    const friction = 9;
+    const friction = 9 * terrain.drag;
     if (inputX !== 0) {
       p.vx += inputX * accel * dt;
       p.vx = Math.max(-maxSpeed, Math.min(maxSpeed, p.vx));
@@ -284,7 +364,7 @@
       if (Math.abs(p.vx) < 2) p.vx = 0;
     }
 
-    p.x += p.vx * dt;
+    p.x += (p.vx + terrain.slopePull) * dt;
     p.x = Math.max(90, Math.min(LOGICAL_WIDTH - 90, p.x));
 
     // Jump physics
@@ -322,7 +402,7 @@
     p.scarfPhase += dt * (p.grounded ? 11 : 15);
 
     // Snow spray particles when grounded
-    if (p.grounded && Math.random() < 0.75) {
+    if (p.grounded && Math.random() < terrain.sprayRate) {
       state.sprayParticles.push({
         x: p.x - 16 + (Math.random() - 0.5) * 8,
         y: groundY - 2,
@@ -561,34 +641,170 @@
       drawPineTree(x, 456, tree.scale, tree.tint);
     }
 
-    // Main snow-covered ground / slope
-    const slope = ctx.createLinearGradient(0, 438, 0, LOGICAL_HEIGHT);
-    slope.addColorStop(0, "#f2f9ff");
-    slope.addColorStop(0.45, "#d8ecfb");
-    slope.addColorStop(1, "#a7cbe6");
-    ctx.fillStyle = slope;
-    ctx.beginPath();
-    ctx.moveTo(0, LOGICAL_HEIGHT);
-    ctx.lineTo(0, 444);
-    for (let x = 0; x <= LOGICAL_WIDTH; x += 48) {
-      const y = 444 + Math.sin((x + state.scrollX * 0.65) * 0.012) * 6;
-      ctx.lineTo(x, y);
-    }
-    ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
+    // Main snow-covered ground / slope with distinct terrain segments
+    const groundShift = state.scrollX * 0.65;
+    const firstIdx = Math.floor(groundShift / TERRAIN_SEGMENT_WIDTH) - 1;
+    const lastIdx = Math.ceil((groundShift + LOGICAL_WIDTH) / TERRAIN_SEGMENT_WIDTH) + 1;
 
-    // Subtle snow drift streaks
-    ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
-    const driftSpan = 260;
-    const driftOffset = (state.scrollX * 0.85) % driftSpan;
-    for (let x = -driftSpan; x < LOGICAL_WIDTH + driftSpan; x += driftSpan) {
+    for (let idx = firstIdx; idx <= lastIdx; idx++) {
+      const safeIdx = ((idx % TERRAIN_SEQUENCE.length) + TERRAIN_SEQUENCE.length) % TERRAIN_SEQUENCE.length;
+      const t = TERRAIN_TYPES[TERRAIN_SEQUENCE[safeIdx]];
+      const startX = idx * TERRAIN_SEGMENT_WIDTH - groundShift;
+      const endX = startX + TERRAIN_SEGMENT_WIDTH;
+
+      const grad = ctx.createLinearGradient(0, 438, 0, LOGICAL_HEIGHT);
+      grad.addColorStop(0, t.topColor);
+      grad.addColorStop(0.45, t.midColor);
+      grad.addColorStop(1, t.bottomColor);
+      ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.ellipse(x - driftOffset + 90, 486, 68, 6, 0, 0, Math.PI * 2);
+      ctx.moveTo(startX, LOGICAL_HEIGHT);
+      for (let x = startX; x <= endX; x += 28) {
+        ctx.lineTo(x, getGroundY(x));
+      }
+      ctx.lineTo(endX, getGroundY(endX));
+      ctx.lineTo(endX, LOGICAL_HEIGHT);
+      ctx.closePath();
       ctx.fill();
+
+      // Subtle top edge highlight for segment clarity
+      ctx.strokeStyle = t.color;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(x - driftOffset + 210, 514, 52, 5, 0, 0, Math.PI * 2);
+      for (let x = startX; x <= endX; x += 28) {
+        const y = getGroundY(x);
+        if (x === startX) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      drawTerrainProps(t.key, startX, endX);
+    }
+  }
+
+  function drawTerrainProps(type, startX, endX) {
+    if (type === "safe") {
+      // Groomed trail marker flags
+      for (let offset = 70; offset < TERRAIN_SEGMENT_WIDTH - 40; offset += 140) {
+        const fx = startX + offset;
+        const fy = getGroundY(fx);
+        ctx.strokeStyle = "#3a5a73";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx, fy - 34);
+        ctx.stroke();
+        ctx.fillStyle = "#56ccf2";
+        ctx.beginPath();
+        ctx.moveTo(fx, fy - 34);
+        ctx.lineTo(fx + 18, fy - 27);
+        ctx.lineTo(fx, fy - 20);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (type === "slope") {
+      // Warning chevron signposts for dangerous slope
+      for (let offset = 80; offset < TERRAIN_SEGMENT_WIDTH - 50; offset += 150) {
+        const sx = startX + offset;
+        const sy = getGroundY(sx);
+        ctx.strokeStyle = "#4c2626";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx, sy - 38);
+        ctx.stroke();
+        ctx.fillStyle = "#ff6b6b";
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 54);
+        ctx.lineTo(sx + 13, sy - 34);
+        ctx.lineTo(sx - 13, sy - 34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("!", sx, sy - 37);
+      }
+      // Subtle icy diagonal speed streaks
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 2;
+      for (let offset = 40; offset < TERRAIN_SEGMENT_WIDTH; offset += 95) {
+        const lx = startX + offset;
+        const ly = getGroundY(lx) + 22;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx + 42, ly + 10);
+        ctx.stroke();
+      }
+    } else if (type === "rocky") {
+      // Exposed granite rocks along the slope
+      const rocks = [
+        { ox: 65, r: 16 },
+        { ox: 175, r: 22 },
+        { ox: 295, r: 14 },
+        { ox: 365, r: 18 },
+      ];
+      for (const rk of rocks) {
+        const rx = startX + rk.ox;
+        const ry = getGroundY(rx) + 4;
+        ctx.fillStyle = "#5c6c7a";
+        ctx.beginPath();
+        ctx.moveTo(rx - rk.r, ry);
+        ctx.lineTo(rx - rk.r * 0.4, ry - rk.r * 0.9);
+        ctx.lineTo(rx + rk.r * 0.35, ry - rk.r * 0.72);
+        ctx.lineTo(rx + rk.r, ry);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#8d9eaa";
+        ctx.beginPath();
+        ctx.moveTo(rx - rk.r * 0.4, ry - rk.r * 0.9);
+        ctx.lineTo(rx + rk.r * 0.35, ry - rk.r * 0.72);
+        ctx.lineTo(rx + rk.r * 0.1, ry);
+        ctx.lineTo(rx - rk.r * 0.18, ry);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (type === "snow") {
+      // Deep puffy snow drifts
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      for (let offset = 45; offset < TERRAIN_SEGMENT_WIDTH; offset += 85) {
+        const dx = startX + offset;
+        const dy = getGroundY(dx) + 2;
+        ctx.beginPath();
+        ctx.ellipse(dx, dy, 38, 9, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === "protected") {
+      // Protective wooden snow-fence / avalanche gallery posts with warm lanterns
+      const yLeft = getGroundY(startX + 20) - 64;
+      const yRight = getGroundY(endX - 20) - 64;
+      ctx.fillStyle = "rgba(28, 56, 48, 0.55)";
+      ctx.beginPath();
+      ctx.moveTo(startX + 20, yLeft);
+      ctx.lineTo(endX - 20, yRight);
+      ctx.lineTo(endX - 20, yRight + 10);
+      ctx.lineTo(startX + 20, yLeft + 10);
+      ctx.closePath();
       ctx.fill();
+
+      for (let offset = 35; offset < TERRAIN_SEGMENT_WIDTH - 20; offset += 115) {
+        const px = startX + offset;
+        const py = getGroundY(px);
+        ctx.fillStyle = "#5c4033";
+        ctx.fillRect(px - 4, py - 62, 8, 64);
+
+        // Warm guide lantern
+        ctx.fillStyle = "#ffd166";
+        ctx.beginPath();
+        ctx.arc(px, py - 52, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255, 209, 102, 0.25)";
+        ctx.beginPath();
+        ctx.arc(px, py - 52, 11, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
