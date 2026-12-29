@@ -786,6 +786,20 @@
       b.x -= b.speed * dt;
       b.rotation -= (b.speed / b.radius) * dt * 0.65;
 
+      // Trailing snow puff behind moving blocker
+      if (Math.random() < 0.4) {
+        const bgY = getGroundY(b.x);
+        state.sprayParticles.push({
+          x: b.x + b.radius * 0.6,
+          y: bgY - 2,
+          vx: 35 + Math.random() * 45,
+          vy: -20 - Math.random() * 40,
+          radius: 2 + Math.random() * 2.5,
+          life: 0.35 + Math.random() * 0.2,
+          maxLife: 0.55,
+        });
+      }
+
       const by = getGroundY(b.x) - b.radius + 4;
       const dx = p.x - b.x;
       const dy = p.y - 22 - by;
@@ -939,6 +953,19 @@
         p.vy = 0;
         p.grounded = true;
         p.squash = 0.84;
+        // Landing snow puff burst
+        const landY = getGroundY(p.x);
+        for (let k = 0; k < 8; k++) {
+          state.sprayParticles.push({
+            x: p.x + (Math.random() - 0.5) * 28,
+            y: landY,
+            vx: (Math.random() - 0.5) * 140 - 30,
+            vy: -40 - Math.random() * 80,
+            radius: 2 + Math.random() * 3.5,
+            life: 0.4 + Math.random() * 0.25,
+            maxLife: 0.65,
+          });
+        }
       }
     }
 
@@ -1413,6 +1440,12 @@
 
   function drawSnow() {
     for (const flake of state.snowflakes) {
+      if (flake.radius > 3.0) {
+        ctx.fillStyle = `rgba(230, 244, 255, ${(flake.alpha * 0.28).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(flake.x, flake.y, flake.radius * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = `rgba(230, 244, 255, ${flake.alpha})`;
       ctx.beginPath();
       ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
@@ -1591,6 +1624,16 @@
       const isSelected = opt.selected;
       const isSafe = info.riskLevel === "low";
 
+      // Smooth hover/selection lift animation on route cards
+      const liftY = isSelected ? -6 : isHovered ? -4 : 0;
+      const drawY = opt.y + liftY;
+      const drawScale = isSelected ? 1.04 : isHovered ? 1.02 : 1;
+
+      ctx.save();
+      ctx.translate(opt.x + opt.w / 2, drawY + opt.h / 2);
+      ctx.scale(drawScale, drawScale);
+      ctx.translate(-(opt.x + opt.w / 2), -(drawY + opt.h / 2));
+
       // Soft outer glow on low-risk routes so safer paths stand out
       if (isSafe) {
         ctx.save();
@@ -1608,7 +1651,7 @@
       ctx.lineWidth = isSelected ? 3 : isHovered ? 2.5 : isSafe ? 2 : 1.5;
 
       ctx.beginPath();
-      ctx.roundRect(opt.x, opt.y, opt.w, opt.h, 12);
+      ctx.roundRect(opt.x, drawY, opt.w, opt.h, 12);
       ctx.fill();
       ctx.stroke();
 
@@ -1617,22 +1660,22 @@
       // Key badge colored by risk level
       ctx.fillStyle = info.riskColor;
       ctx.beginPath();
-      ctx.arc(opt.x + 20, opt.y + opt.h / 2, 10, 0, Math.PI * 2);
+      ctx.arc(opt.x + 20, drawY + opt.h / 2, 10, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#081421";
       ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(String(opt.index + 1), opt.x + 20, opt.y + opt.h / 2 + 4);
+      ctx.fillText(String(opt.index + 1), opt.x + 20, drawY + opt.h / 2 + 4);
 
       // Route name
       ctx.fillStyle = "#f2f9ff";
       ctx.font = "700 12.5px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "left";
-      ctx.fillText(opt.label, opt.x + 36, opt.y + 22);
+      ctx.fillText(opt.label, opt.x + 36, drawY + 22);
 
       // 3-bar avalanche exposure meter
       const barStartX = opt.x + 36;
-      const barY = opt.y + 33;
+      const barY = drawY + 33;
       for (let b = 0; b < 3; b++) {
         ctx.fillStyle = b < info.riskBars ? info.riskColor : "rgba(230, 244, 255, 0.18)";
         ctx.beginPath();
@@ -1650,7 +1693,7 @@
       if (state.trainingActive && state.trainingSafePicks === 0 && isSafe) {
         const bounce = Math.sin(state.time * 6) * 5;
         const ax = opt.x + opt.w / 2;
-        const ay = opt.y - 16 + bounce;
+        const ay = drawY - 16 + bounce;
         ctx.fillStyle = "#5ce1a0";
         ctx.beginPath();
         ctx.moveTo(ax, ay + 8);
@@ -1659,6 +1702,8 @@
         ctx.closePath();
         ctx.fill();
       }
+
+      ctx.restore();
     }
 
     // Hover-to-explore preview text in Level 1
@@ -1848,6 +1893,21 @@
 
   function render() {
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Subtle avalanche tremor when riding inside a high-risk slope
+    const curTerrain = TERRAIN_TYPES[state.currentTerrain] || TERRAIN_TYPES.safe;
+    const shake =
+      state.mode === GameState.PLAYING && curTerrain.riskLevel === "high"
+        ? 1.8
+        : 0;
+    ctx.save();
+    if (shake > 0) {
+      ctx.translate(
+        (Math.random() - 0.5) * shake * 2,
+        (Math.random() - 0.5) * shake * 2
+      );
+    }
+
     drawBackground();
     if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
       drawRouteOptions();
@@ -1857,6 +1917,7 @@
       drawAvalancheWarnings();
     }
     drawSnow();
+    ctx.restore();
 
     if (state.mode === GameState.PLAYING) {
       ctx.fillStyle = "rgba(11, 22, 34, 0.55)";
