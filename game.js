@@ -273,13 +273,31 @@
     }));
   }
 
+  const ROUTE_COMBINATIONS_ADVANCED = [
+    ["protected", "snow", "rocky", "slope"],
+    ["safe", "rocky", "slope", "snow"],
+    ["protected", "safe", "slope", "rocky"],
+    ["safe", "snow", "slope", "slope"],
+    ["protected", "rocky", "snow", "slope"],
+  ];
+
   function generateRouteOptions() {
     // Level 1 training layout: 3 options (Low, Moderate, High) side by side
-    // Level 2+ (Glacier Pass / Summit Drop): 4 route choices for extra challenge
+    // Level 2+ (Glacier Pass / Summit Drop): curated 4-route combinations
     const count = state.level === "easy" ? 3 : 4;
     let picked;
     if (state.trainingActive && state.trainingSafePicks === 0) {
       picked = ["protected", "snow", "slope"];
+    } else if (count === 4) {
+      const template =
+        ROUTE_COMBINATIONS_ADVANCED[
+          Math.floor(Math.random() * ROUTE_COMBINATIONS_ADVANCED.length)
+        ];
+      picked = [...template];
+      for (let i = picked.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [picked[i], picked[j]] = [picked[j], picked[i]];
+      }
     } else {
       const allKeys = Object.keys(TERRAIN_TYPES);
       picked = [];
@@ -289,16 +307,11 @@
         const candidate = allKeys[Math.floor(Math.random() * allKeys.length)];
         if (!picked.includes(candidate)) picked.push(candidate);
       }
-      // Shuffle so the safe route isn't always in slot 1
-      for (let i = picked.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [picked[i], picked[j]] = [picked[j], picked[i]];
-      }
     }
 
-    const cardWidth = count === 4 ? 168 : 176;
-    const cardHeight = 56;
-    const gap = count === 4 ? 14 : 22;
+    const cardWidth = count === 4 ? 174 : 182;
+    const cardHeight = 58;
+    const gap = count === 4 ? 12 : 20;
     const totalWidth = picked.length * cardWidth + (picked.length - 1) * gap;
     const startX = (LOGICAL_WIDTH - totalWidth) / 2;
     const y = 310;
@@ -315,17 +328,27 @@
       state.routeTimer = 0;
     }
 
-    state.routeOptions = picked.map((key, index) => ({
-      index,
-      key,
-      label: TERRAIN_TYPES[key].label,
-      color: TERRAIN_TYPES[key].color,
-      x: startX + index * (cardWidth + gap),
-      y,
-      w: cardWidth,
-      h: cardHeight,
-      selected: false,
-    }));
+    state.routeOptions = picked.map((key, index) => {
+      const info = TERRAIN_TYPES[key] || TERRAIN_TYPES.safe;
+      const exposure =
+        info.riskLevel === "low"
+          ? 10 + Math.floor(Math.random() * 14)
+          : info.riskLevel === "medium"
+            ? 36 + Math.floor(Math.random() * 24)
+            : 72 + Math.floor(Math.random() * 22);
+      return {
+        index,
+        key,
+        label: info.label,
+        color: info.color,
+        exposure,
+        x: startX + index * (cardWidth + gap),
+        y,
+        w: cardWidth,
+        h: cardHeight,
+        selected: false,
+      };
+    });
   }
 
   function selectRoute(index) {
@@ -344,11 +367,15 @@
 
     // Level 1 training feedback + immediate scoring & pop-up feedback
     const info = TERRAIN_TYPES[option.key] || TERRAIN_TYPES.safe;
+    const minExposure = Math.min(...state.routeOptions.map((o) => o.exposure));
+    const isSafestChoice = option.exposure === minExposure;
+
     if (info.riskLevel === "low") {
-      playBeep(720, 0.1);
-      if (state.level === "easy") state.score += 50;
+      playBeep(isSafestChoice ? 780 : 680, 0.1);
+      const bonus = state.level === "easy" ? 50 : isSafestChoice ? 75 : 40;
+      state.score += bonus;
       state.feedbackPopups.push({
-        text: state.level === "easy" ? "+50 SAFE CHOICE!" : "SAFE ROUTE!",
+        text: isSafestChoice ? `+${bonus} SAFEST ROUTE!` : `+${bonus} SAFE CHOICE`,
         color: "#5ce1a0",
         x: state.player.x,
         y: state.player.y - 62,
@@ -1455,10 +1482,10 @@
         ctx.fill();
       }
 
-      // Risk label
+      // Risk label + dynamic avalanche exposure percentage
       ctx.fillStyle = info.riskColor;
       ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(info.riskLabel, barStartX + 46, barY + 8);
+      ctx.fillText(`${opt.exposure}% EXP`, barStartX + 46, barY + 8);
       ctx.textAlign = "center";
 
       // Animated guiding arrow over the LOW RISK card during first Level 1 training pick
