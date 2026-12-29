@@ -597,6 +597,7 @@
 
     updatePlayer(dt);
     updateBlockers(dt);
+    checkTerrainCollisions(dt);
     updateRouteTimer(dt);
     updateAvalancheDanger(dt);
     for (let i = state.feedbackPopups.length - 1; i >= 0; i--) {
@@ -612,6 +613,52 @@
       }
     }
     updateHUD();
+  }
+
+  function checkTerrainCollisions(dt) {
+    // Keep Level 1 calm for training
+    if (state.level === "easy") return;
+    if (state.hitCooldown > 0) return;
+
+    const p = state.player;
+    const terrain = getTerrainAt(p.x);
+
+    // Check exposed granite rock obstacles in rocky terrain segments
+    if (terrain.key === "rocky" && p.jumpOffset > -18) {
+      const groundShift = state.scrollX * 0.65;
+      const worldX = p.x + groundShift;
+      const segIdx = Math.floor(Math.max(0, worldX) / TERRAIN_SEGMENT_WIDTH);
+      const segStartX = segIdx * TERRAIN_SEGMENT_WIDTH - groundShift;
+      const rocks = [
+        { ox: 65, r: 16 },
+        { ox: 175, r: 22 },
+        { ox: 295, r: 14 },
+        { ox: 365, r: 18 },
+      ];
+
+      for (const rk of rocks) {
+        const rx = segStartX + rk.ox;
+        const ry = getGroundY(rx) - rk.r * 0.45;
+        const dist = Math.hypot(p.x - rx, (p.y - 12) - ry);
+        if (dist < rk.r + 10) {
+          state.hitCooldown = 1.0;
+          state.dangerLevel = Math.min(100, state.dangerLevel + 10);
+          state.score = Math.max(0, state.score - 15);
+          p.vy = -240;
+          p.grounded = false;
+          playBeep(200, 0.12);
+          state.feedbackPopups.push({
+            text: "ROCK HIT! +10% DANGER",
+            color: "#ffd166",
+            x: p.x,
+            y: p.y - 62,
+            life: 1.15,
+            maxLife: 1.15,
+          });
+          break;
+        }
+      }
+    }
   }
 
   function updateRouteTimer(dt) {
@@ -1278,6 +1325,16 @@
     const heightRatio = Math.max(0.35, 1 + p.jumpOffset / 160);
 
     // Ground shadow (shrinks while jumping)
+    const activeTerrain = TERRAIN_TYPES[state.currentTerrain] || TERRAIN_TYPES.safe;
+    if (activeTerrain.riskLevel === "high" && p.grounded) {
+      const ringPulse = 0.5 + 0.5 * Math.sin(state.time * 10);
+      ctx.strokeStyle = `rgba(255, 107, 107, ${(0.45 + 0.45 * ringPulse).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(p.x, groundY + 3, 28, 7.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     ctx.fillStyle = "rgba(18, 52, 74, 0.22)";
     ctx.beginPath();
     ctx.ellipse(p.x, groundY + 3, 24 * heightRatio, 5.5 * heightRatio, 0, 0, Math.PI * 2);
