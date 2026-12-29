@@ -150,6 +150,8 @@
     routeFlashTimer: 0,
     hoveredRouteIndex: -1,
     nextForcedTerrain: null,
+    dangerLevel: 0,
+    warningBeepCooldown: 0,
     player: {
       x: 240,
       y: 444,
@@ -390,6 +392,8 @@
     state.routeCooldown = 0;
     state.routeFlashTimer = 0;
     state.hoveredRouteIndex = -1;
+    state.dangerLevel = 0;
+    state.warningBeepCooldown = 0;
     generateRouteOptions();
     resetPlayer();
     updateHUD();
@@ -447,6 +451,7 @@
     }
 
     updatePlayer(dt);
+    updateAvalancheDanger(dt);
     if (state.routeFlashTimer > 0) {
       state.routeFlashTimer = Math.max(0, state.routeFlashTimer - dt);
       if (state.routeFlashTimer === 0) {
@@ -454,6 +459,30 @@
       }
     }
     updateHUD();
+  }
+
+  function updateAvalancheDanger(dt) {
+    const terrain = TERRAIN_TYPES[state.currentTerrain] || TERRAIN_TYPES.safe;
+    let rate = -14; // Low risk cools down danger
+    if (terrain.riskLevel === "medium") rate = 6.5;
+    else if (terrain.riskLevel === "high") rate = 22;
+
+    state.dangerLevel = Math.max(0, Math.min(100, state.dangerLevel + rate * dt));
+
+    if (state.warningBeepCooldown > 0) {
+      state.warningBeepCooldown = Math.max(0, state.warningBeepCooldown - dt);
+    }
+
+    if ((terrain.riskLevel === "high" || state.dangerLevel >= 70) && state.warningBeepCooldown === 0) {
+      playBeep(260, 0.14);
+      state.warningBeepCooldown = 1.1;
+    }
+
+    if (state.dangerLevel >= 100) {
+      ui.finalScore.textContent = Math.floor(state.score).toString();
+      playBeep(180, 0.25);
+      setMode(GameState.GAMEOVER);
+    }
   }
 
   function updatePlayer(dt) {
@@ -1145,12 +1174,105 @@
     ctx.restore();
   }
 
+  function drawAvalancheWarnings() {
+    if (state.mode !== GameState.PLAYING && state.mode !== GameState.PAUSED) return;
+
+    const terrain = TERRAIN_TYPES[state.currentTerrain] || TERRAIN_TYPES.safe;
+    const isHighDanger = terrain.riskLevel === "high" || state.dangerLevel >= 65;
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * 7);
+
+    // Pulsing edge vignette when danger is elevated
+    if (state.dangerLevel >= 45 || terrain.riskLevel === "high") {
+      const intensity = Math.min(0.42, (state.dangerLevel / 100) * 0.35 + (terrain.riskLevel === "high" ? 0.12 : 0));
+      const vignette = ctx.createRadialGradient(
+        LOGICAL_WIDTH / 2,
+        LOGICAL_HEIGHT / 2,
+        LOGICAL_WIDTH * 0.25,
+        LOGICAL_WIDTH / 2,
+        LOGICAL_HEIGHT / 2,
+        LOGICAL_WIDTH * 0.62
+      );
+      vignette.addColorStop(0, "rgba(255, 70, 70, 0)");
+      vignette.addColorStop(1, `rgba(255, 65, 65, ${(intensity * (0.65 + 0.35 * pulse)).toFixed(2)})`);
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    }
+
+    // Compact avalanche danger gauge (top-left)
+    const gx = 18;
+    const gy = 18;
+    const gw = 190;
+    const gh = 48;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(11, 22, 34, 0.78)";
+    ctx.strokeStyle = isHighDanger ? "rgba(255, 107, 107, 0.85)" : "rgba(230, 244, 255, 0.22)";
+    ctx.lineWidth = isHighDanger ? 2 : 1;
+    ctx.beginPath();
+    ctx.roundRect(gx, gy, gw, gh, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#e6f4ff";
+    ctx.font = "700 10.5px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("AVALANCHE DANGER", gx + 12, gy + 18);
+
+    const barX = gx + 12;
+    const barY = gy + 26;
+    const barW = gw - 24;
+    const barH = 11;
+    const fillRatio = state.dangerLevel / 100;
+    const fillColor =
+      state.dangerLevel >= 65 ? "#ff6b6b" : state.dangerLevel >= 35 ? "#ffd166" : "#5ce1a0";
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 6);
+    ctx.fill();
+
+    if (fillRatio > 0) {
+      ctx.fillStyle = fillColor;
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, Math.max(8, barW * fillRatio), barH, 6);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = fillColor;
+    ctx.textAlign = "right";
+    ctx.fillText(`${Math.round(state.dangerLevel)}%`, gx + gw - 12, gy + 18);
+
+    // Floating warning banner when on unsafe terrain
+    if (isHighDanger) {
+      const bw = 390;
+      const bh = 36;
+      const bx = (LOGICAL_WIDTH - bw) / 2;
+      const by = 20;
+
+      ctx.fillStyle = `rgba(180, 35, 35, ${(0.78 + 0.18 * pulse).toFixed(2)})`;
+      ctx.strokeStyle = "rgba(255, 190, 190, 0.9)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("⚠ AVALANCHE DANGER — Choose a Safer Route!", LOGICAL_WIDTH / 2, by + 23);
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     drawBackground();
     if (state.mode === GameState.PLAYING || state.mode === GameState.PAUSED) {
       drawRouteOptions();
       drawPlayer();
+      drawAvalancheWarnings();
     }
     drawSnow();
 
