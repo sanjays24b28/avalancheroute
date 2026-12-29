@@ -269,7 +269,9 @@
   }
 
   function generateRouteOptions() {
-    // Level 1 training layout: show one Low, one Moderate, and one High risk path side by side
+    // Level 1 training layout: 3 options (Low, Moderate, High) side by side
+    // Level 2+ (Glacier Pass / Summit Drop): 4 route choices for extra challenge
+    const count = state.level === "easy" ? 3 : 4;
     let picked;
     if (state.trainingActive && state.trainingSafePicks === 0) {
       picked = ["protected", "snow", "slope"];
@@ -278,15 +280,20 @@
       picked = [];
       const safePool = ["safe", "protected"];
       picked.push(safePool[Math.floor(Math.random() * safePool.length)]);
-      while (picked.length < 3) {
+      while (picked.length < count) {
         const candidate = allKeys[Math.floor(Math.random() * allKeys.length)];
         if (!picked.includes(candidate)) picked.push(candidate);
       }
+      // Shuffle so the safe route isn't always in slot 1
+      for (let i = picked.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [picked[i], picked[j]] = [picked[j], picked[i]];
+      }
     }
 
-    const cardWidth = 176;
+    const cardWidth = count === 4 ? 168 : 176;
     const cardHeight = 56;
-    const gap = 22;
+    const gap = count === 4 ? 14 : 22;
     const totalWidth = picked.length * cardWidth + (picked.length - 1) * gap;
     const startX = (LOGICAL_WIDTH - totalWidth) / 2;
     const y = 310;
@@ -478,7 +485,11 @@
     state.trainingTone = "info";
     state.trainingMessage = state.trainingActive
       ? "Level 1 Training (No Time Pressure): Select the green LOW RISK path to minimize exposure."
-      : "";
+      : state.level === "medium"
+        ? "Level 2: Glacier Pass — 4 route choices & active avalanche danger! Choose wisely."
+        : state.level === "hard"
+          ? "Level 3: Summit Drop — extreme speed & storm conditions!"
+          : "";
     state.feedbackPopups = [];
     generateRouteOptions();
     resetPlayer();
@@ -512,9 +523,10 @@
       state.scrollX += scrollSpeed * dt;
 
       for (const flake of state.snowflakes) {
-        const sway = Math.sin(state.time * 1.4 + flake.driftPhase) * 14;
-        flake.x += (flake.speedX + sway) * dt;
-        flake.y += flake.speedY * dt;
+        const windBoost = state.level === "hard" ? 2.1 : state.level === "medium" ? 1.55 : 1;
+        const sway = Math.sin(state.time * 1.4 + flake.driftPhase) * 14 * windBoost;
+        flake.x += (flake.speedX * windBoost + sway) * dt;
+        flake.y += flake.speedY * (0.9 + 0.25 * windBoost) * dt;
 
         if (flake.y > LOGICAL_HEIGHT + 6) {
           flake.y = -6;
@@ -667,12 +679,24 @@
   }
 
   function drawSkyAndAtmosphere() {
-    // Winter twilight sky gradient
+    // Winter twilight sky gradient (stormier glacier palette on Level 2+)
     const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT * 0.78);
-    sky.addColorStop(0, "#071525");
-    sky.addColorStop(0.35, "#0f2740");
-    sky.addColorStop(0.7, "#1e4466");
-    sky.addColorStop(1, "#5c8eb2");
+    if (state.level === "medium") {
+      sky.addColorStop(0, "#050d1a");
+      sky.addColorStop(0.35, "#0d1f36");
+      sky.addColorStop(0.7, "#1a3b59");
+      sky.addColorStop(1, "#4e7694");
+    } else if (state.level === "hard") {
+      sky.addColorStop(0, "#080b14");
+      sky.addColorStop(0.35, "#181d33");
+      sky.addColorStop(0.7, "#2c3654");
+      sky.addColorStop(1, "#5c6f8c");
+    } else {
+      sky.addColorStop(0, "#071525");
+      sky.addColorStop(0.35, "#0f2740");
+      sky.addColorStop(0.7, "#1e4466");
+      sky.addColorStop(1, "#5c8eb2");
+    }
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
@@ -1186,7 +1210,9 @@
     ctx.fillStyle = "rgba(230, 244, 255, 0.85)";
     ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
     ctx.fillText(
-      "TAP OR CLICK A ROUTE PATH (OR PRESS 1 / 2 / 3)",
+      state.routeOptions.length === 4
+        ? "TAP OR CLICK A ROUTE PATH (OR PRESS 1 - 4)"
+        : "TAP OR CLICK A ROUTE PATH (OR PRESS 1 / 2 / 3)",
       LOGICAL_WIDTH / 2,
       298
     );
@@ -1524,6 +1550,7 @@
         if (event.code === "Digit1") selectRoute(0);
         else if (event.code === "Digit2") selectRoute(1);
         else if (event.code === "Digit3") selectRoute(2);
+        else if (event.code === "Digit4") selectRoute(3);
       }
 
       if (event.code === "Escape" && state.mode === GameState.INSTRUCTIONS) {
