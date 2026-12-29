@@ -692,10 +692,12 @@
 
     if (state.mode !== GameState.PLAYING) return;
 
-    // Placeholder progression loop (gameplay entities will be added in later phases)
+    // Progression loop (incremental so route bonuses & collision penalties are preserved)
     const activeLevel = LEVELS[state.level] || LEVELS.easy;
     state.distance += dt * activeLevel.speed;
-    state.score = state.distance * 10 * activeLevel.multiplier;
+    if (state.level !== "easy") {
+      state.score += dt * activeLevel.speed * 10 * activeLevel.multiplier;
+    }
     if (state.score > state.bestScore) {
       state.bestScore = state.score;
       localStorage.setItem(STORAGE_KEY_BEST, Math.floor(state.bestScore).toString());
