@@ -124,6 +124,7 @@
     retryBtn: document.getElementById("btn-retry"),
     finalScore: document.getElementById("final-score"),
     victoryScore: document.getElementById("victory-score"),
+    nextLevelBtn: document.getElementById("btn-next-level"),
     victoryReplayBtn: document.getElementById("btn-victory-replay"),
     victoryMenuBtn: document.getElementById("btn-victory-menu"),
     menuOverlay: document.getElementById("overlay-menu"),
@@ -1504,6 +1505,13 @@
     ui.restartBtn.addEventListener("click", startGame);
     ui.retryBtn.addEventListener("click", startGame);
     ui.victoryReplayBtn.addEventListener("click", startGame);
+    ui.nextLevelBtn.addEventListener("click", () => {
+      const order = ["easy", "medium", "hard"];
+      const currentIdx = order.indexOf(state.level);
+      const nextKey = order[Math.min(order.length - 1, currentIdx + 1)] || "medium";
+      selectLevel(nextKey);
+      startGame();
+    });
     ui.victoryMenuBtn.addEventListener("click", () => {
       playBeep(440, 0.06);
       setMode(GameState.MENU);
