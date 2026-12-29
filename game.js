@@ -152,6 +152,10 @@
     nextForcedTerrain: null,
     dangerLevel: 0,
     warningBeepCooldown: 0,
+    trainingActive: false,
+    trainingSafePicks: 0,
+    trainingMessage: "",
+    trainingTone: "info",
     player: {
       x: 240,
       y: 444,
@@ -258,14 +262,19 @@
   }
 
   function generateRouteOptions() {
-    // Always offer 3 distinct terrain paths (including at least one safe/protected option)
-    const allKeys = Object.keys(TERRAIN_TYPES);
-    const picked = [];
-    const safePool = ["safe", "protected"];
-    picked.push(safePool[Math.floor(Math.random() * safePool.length)]);
-    while (picked.length < 3) {
-      const candidate = allKeys[Math.floor(Math.random() * allKeys.length)];
-      if (!picked.includes(candidate)) picked.push(candidate);
+    // Level 1 training layout: show one Low, one Moderate, and one High risk path side by side
+    let picked;
+    if (state.trainingActive && state.trainingSafePicks === 0) {
+      picked = ["protected", "snow", "slope"];
+    } else {
+      const allKeys = Object.keys(TERRAIN_TYPES);
+      picked = [];
+      const safePool = ["safe", "protected"];
+      picked.push(safePool[Math.floor(Math.random() * safePool.length)]);
+      while (picked.length < 3) {
+        const candidate = allKeys[Math.floor(Math.random() * allKeys.length)];
+        if (!picked.includes(candidate)) picked.push(candidate);
+      }
     }
 
     const cardWidth = 176;
@@ -301,6 +310,24 @@
     state.currentTerrain = option.key;
     state.nextForcedTerrain = option.key;
     state.routeFlashTimer = 0.65;
+
+    // Level 1 training feedback
+    if (state.trainingActive) {
+      const info = TERRAIN_TYPES[option.key];
+      if (info && info.riskLevel === "low") {
+        state.trainingSafePicks += 1;
+        state.trainingTone = "good";
+        if (state.trainingSafePicks >= 2) {
+          state.trainingMessage = "Training complete! Keep choosing low-risk routes to stay safe.";
+          state.trainingActive = false;
+        } else {
+          state.trainingMessage = "Nice! Low-risk paths keep avalanche danger low. Pick one more safe route!";
+        }
+      } else {
+        state.trainingTone = "warn";
+        state.trainingMessage = "Watch out — that path raises avalanche exposure. Try the green LOW RISK route!";
+      }
+    }
 
     // Gently nudge player toward the chosen route's lane
     const laneCenter = option.x + option.w / 2;
@@ -394,6 +421,12 @@
     state.hoveredRouteIndex = -1;
     state.dangerLevel = 0;
     state.warningBeepCooldown = 0;
+    state.trainingActive = state.level === "easy";
+    state.trainingSafePicks = 0;
+    state.trainingTone = "info";
+    state.trainingMessage = state.trainingActive
+      ? "Level 1 Training (No Time Pressure): Select the green LOW RISK path to minimize exposure."
+      : "";
     generateRouteOptions();
     resetPlayer();
     updateHUD();
@@ -463,6 +496,14 @@
 
   function updateAvalancheDanger(dt) {
     const terrain = TERRAIN_TYPES[state.currentTerrain] || TERRAIN_TYPES.safe;
+
+    // Level 1 (Blue Ridge): no time pressure and no game-over from danger
+    if (state.level === "easy") {
+      const target = terrain.riskLevel === "high" ? 35 : terrain.riskLevel === "medium" ? 18 : 0;
+      state.dangerLevel += (target - state.dangerLevel) * Math.min(1, dt * 2.5);
+      return;
+    }
+
     let rate = -14; // Low risk cools down danger
     if (terrain.riskLevel === "medium") rate = 6.5;
     else if (terrain.riskLevel === "high") rate = 22;
@@ -1151,6 +1192,47 @@
       ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(info.riskLabel, barStartX + 46, barY + 8);
       ctx.textAlign = "center";
+
+      // Animated guiding arrow over the LOW RISK card during first Level 1 training pick
+      if (state.trainingActive && state.trainingSafePicks === 0 && isSafe) {
+        const bounce = Math.sin(state.time * 6) * 5;
+        const ax = opt.x + opt.w / 2;
+        const ay = opt.y - 16 + bounce;
+        ctx.fillStyle = "#5ce1a0";
+        ctx.beginPath();
+        ctx.moveTo(ax, ay + 8);
+        ctx.lineTo(ax - 7, ay - 2);
+        ctx.lineTo(ax + 7, ay - 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Level 1 training coaching banner
+    if (state.trainingMessage) {
+      const bw = 600;
+      const bh = 38;
+      const bx = (LOGICAL_WIDTH - bw) / 2;
+      const by = 240;
+      const borderColor =
+        state.trainingTone === "good"
+          ? "#5ce1a0"
+          : state.trainingTone === "warn"
+            ? "#ffd166"
+            : "#56ccf2";
+
+      ctx.fillStyle = "rgba(8, 19, 30, 0.86)";
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#f2f9ff";
+      ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(state.trainingMessage, LOGICAL_WIDTH / 2, by + 23);
     }
 
     // Legend below cards
