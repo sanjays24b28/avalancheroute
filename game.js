@@ -57,6 +57,11 @@
     rafId: null,
     keys: new Set(),
     snowflakes: [],
+    stars: [],
+    treesFar: [],
+    treesNear: [],
+    scrollX: 0,
+    time: 0,
     audioCtx: null,
   };
 
@@ -110,14 +115,42 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function createSnowflakes(count = 70) {
-    state.snowflakes = Array.from({ length: count }, () => ({
+  function createSnowflakes(count = 95) {
+    state.snowflakes = Array.from({ length: count }, (_, i) => {
+      const layer = i < 45 ? 0 : 1; // 0 = far, 1 = near
+      return {
+        x: Math.random() * LOGICAL_WIDTH,
+        y: Math.random() * LOGICAL_HEIGHT,
+        radius: layer === 0 ? 0.8 + Math.random() * 1.4 : 1.8 + Math.random() * 2.4,
+        speedY: layer === 0 ? 18 + Math.random() * 26 : 42 + Math.random() * 52,
+        speedX: layer === 0 ? -10 - Math.random() * 10 : -26 - Math.random() * 18,
+        driftPhase: Math.random() * Math.PI * 2,
+        alpha: layer === 0 ? 0.28 + Math.random() * 0.32 : 0.55 + Math.random() * 0.4,
+      };
+    });
+  }
+
+  function createStars(count = 48) {
+    state.stars = Array.from({ length: count }, () => ({
       x: Math.random() * LOGICAL_WIDTH,
-      y: Math.random() * LOGICAL_HEIGHT,
-      radius: 1 + Math.random() * 2.5,
-      speedY: 28 + Math.random() * 55,
-      speedX: -12 + Math.random() * 24,
-      alpha: 0.35 + Math.random() * 0.55,
+      y: Math.random() * 210,
+      radius: 0.7 + Math.random() * 1.5,
+      phase: Math.random() * Math.PI * 2,
+      speed: 1.2 + Math.random() * 2.2,
+    }));
+  }
+
+  function createTrees() {
+    state.treesFar = Array.from({ length: 18 }, (_, i) => ({
+      x: (i / 18) * (LOGICAL_WIDTH + 160) + (Math.random() - 0.5) * 40,
+      scale: 0.55 + Math.random() * 0.32,
+      tint: Math.random() > 0.5 ? "#1f4259" : "#254d66",
+    }));
+
+    state.treesNear = Array.from({ length: 11 }, (_, i) => ({
+      x: (i / 11) * (LOGICAL_WIDTH + 220) + (Math.random() - 0.5) * 55,
+      scale: 0.9 + Math.random() * 0.42,
+      tint: Math.random() > 0.5 ? "#123244" : "#183e52",
     }));
   }
 
@@ -165,24 +198,32 @@
   }
 
   function update(dt) {
-    // Animate ambient snowfall in all non-paused states
+    state.time += dt;
+
+    // Animate ambient snowfall and parallax scroll in non-paused states
     if (state.mode !== GameState.PAUSED) {
+      const activeLevel = LEVELS[state.level] || LEVELS.easy;
+      const scrollSpeed =
+        state.mode === GameState.PLAYING ? activeLevel.speed * 9 : 18;
+      state.scrollX += scrollSpeed * dt;
+
       for (const flake of state.snowflakes) {
-        flake.x += flake.speedX * dt;
+        const sway = Math.sin(state.time * 1.4 + flake.driftPhase) * 14;
+        flake.x += (flake.speedX + sway) * dt;
         flake.y += flake.speedY * dt;
 
-        if (flake.y > LOGICAL_HEIGHT + 4) {
-          flake.y = -4;
+        if (flake.y > LOGICAL_HEIGHT + 6) {
+          flake.y = -6;
           flake.x = Math.random() * LOGICAL_WIDTH;
         }
-        if (flake.x < -4) flake.x = LOGICAL_WIDTH + 4;
-        if (flake.x > LOGICAL_WIDTH + 4) flake.x = -4;
+        if (flake.x < -6) flake.x = LOGICAL_WIDTH + 6;
+        if (flake.x > LOGICAL_WIDTH + 6) flake.x = -6;
       }
     }
 
     if (state.mode !== GameState.PLAYING) return;
 
-    // Placeholder progression loop (gameplay entities will be added in Phase 3)
+    // Placeholder progression loop (gameplay entities will be added in later phases)
     const activeLevel = LEVELS[state.level] || LEVELS.easy;
     state.distance += dt * activeLevel.speed;
     state.score = state.distance * 10 * activeLevel.multiplier;
@@ -193,49 +234,258 @@
     updateHUD();
   }
 
-  function drawBackground() {
-    // Alpine sky gradient
-    const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
-    sky.addColorStop(0, "#0b1a2a");
-    sky.addColorStop(0.55, "#193652");
-    sky.addColorStop(1, "#2c5373");
+  function drawSkyAndAtmosphere() {
+    // Winter twilight sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT * 0.78);
+    sky.addColorStop(0, "#071525");
+    sky.addColorStop(0.35, "#0f2740");
+    sky.addColorStop(0.7, "#1e4466");
+    sky.addColorStop(1, "#5c8eb2");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    // Distant mountain range
-    ctx.fillStyle = "#162d42";
+    // Subtle aurora shimmer band
+    const auroraShift = Math.sin(state.time * 0.35) * 18;
+    const aurora = ctx.createLinearGradient(0, 40, LOGICAL_WIDTH, 180);
+    aurora.addColorStop(0, "rgba(86, 204, 242, 0)");
+    aurora.addColorStop(0.35, "rgba(86, 204, 242, 0.08)");
+    aurora.addColorStop(0.55, "rgba(128, 255, 219, 0.11)");
+    aurora.addColorStop(0.8, "rgba(86, 204, 242, 0.05)");
+    aurora.addColorStop(1, "rgba(86, 204, 242, 0)");
+    ctx.fillStyle = aurora;
+    ctx.beginPath();
+    ctx.moveTo(0, 120);
+    ctx.bezierCurveTo(260, 50 + auroraShift, 620, 155 - auroraShift, LOGICAL_WIDTH, 85);
+    ctx.lineTo(LOGICAL_WIDTH, 210);
+    ctx.bezierCurveTo(640, 230 - auroraShift, 280, 140 + auroraShift, 0, 200);
+    ctx.closePath();
+    ctx.fill();
+
+    // Twinkling stars
+    for (const star of state.stars) {
+      const alpha = 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(state.time * star.speed + star.phase));
+      ctx.fillStyle = `rgba(230, 244, 255, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Moon with soft winter halo
+    const moonX = 785;
+    const moonY = 92;
+    const halo = ctx.createRadialGradient(moonX, moonY, 12, moonX, moonY, 96);
+    halo.addColorStop(0, "rgba(224, 244, 255, 0.5)");
+    halo.addColorStop(0.4, "rgba(148, 208, 245, 0.18)");
+    halo.addColorStop(1, "rgba(148, 208, 245, 0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 96, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#eef7ff";
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 24, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawMountainPeak(x, baseY, width, height, shadowColor, lightColor, snowColor) {
+    const peakX = x + width * 0.5;
+    const peakY = baseY - height;
+
+    // Shadowed left slope
+    ctx.fillStyle = shadowColor;
+    ctx.beginPath();
+    ctx.moveTo(x, baseY);
+    ctx.lineTo(peakX, peakY);
+    ctx.lineTo(peakX + width * 0.08, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lit right slope
+    ctx.fillStyle = lightColor;
+    ctx.beginPath();
+    ctx.moveTo(peakX, peakY);
+    ctx.lineTo(x + width, baseY);
+    ctx.lineTo(peakX + width * 0.08, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snow cap
+    const capH = height * 0.34;
+    const leftEdgeX = peakX - width * 0.17;
+    const rightEdgeX = peakX + width * 0.17;
+    const capY = peakY + capH;
+
+    ctx.fillStyle = snowColor;
+    ctx.beginPath();
+    ctx.moveTo(peakX, peakY);
+    ctx.lineTo(rightEdgeX, capY);
+    ctx.lineTo(peakX + width * 0.07, capY - capH * 0.22);
+    ctx.lineTo(peakX + width * 0.01, capY + capH * 0.1);
+    ctx.lineTo(peakX - width * 0.06, capY - capH * 0.26);
+    ctx.lineTo(leftEdgeX, capY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawMountains() {
+    const farOffset = (state.scrollX * 0.06) % LOGICAL_WIDTH;
+    const farPeaks = [
+      { x: -120, w: 340, h: 225 },
+      { x: 140, w: 390, h: 265 },
+      { x: 430, w: 350, h: 215 },
+      { x: 670, w: 420, h: 275 },
+    ];
+    for (const copy of [0, 1]) {
+      const shift = copy * LOGICAL_WIDTH - farOffset;
+      for (const p of farPeaks) {
+        drawMountainPeak(
+          p.x + shift,
+          410,
+          p.w,
+          p.h,
+          "#19354d",
+          "#285070",
+          "#cbe4f6"
+        );
+      }
+    }
+
+    // Misty horizon haze between mountain layers
+    const haze = ctx.createLinearGradient(0, 290, 0, 425);
+    haze.addColorStop(0, "rgba(182, 220, 244, 0)");
+    haze.addColorStop(1, "rgba(195, 228, 247, 0.34)");
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 290, LOGICAL_WIDTH, 135);
+
+    const midOffset = (state.scrollX * 0.14) % LOGICAL_WIDTH;
+    const midPeaks = [
+      { x: -80, w: 290, h: 165 },
+      { x: 170, w: 330, h: 195 },
+      { x: 470, w: 300, h: 155 },
+      { x: 710, w: 340, h: 190 },
+    ];
+    for (const copy of [0, 1]) {
+      const shift = copy * LOGICAL_WIDTH - midOffset;
+      for (const p of midPeaks) {
+        drawMountainPeak(
+          p.x + shift,
+          435,
+          p.w,
+          p.h,
+          "#20445f",
+          "#366687",
+          "#e6f4ff"
+        );
+      }
+    }
+  }
+
+  function drawPineTree(x, groundY, scale, color) {
+    ctx.save();
+    ctx.translate(x, groundY);
+    ctx.scale(scale, scale);
+
+    // Trunk
+    ctx.fillStyle = "#3a2d28";
+    ctx.fillRect(-5, -18, 10, 18);
+
+    // Layered pine tiers
+    const tiers = [
+      { y: -16, w: 32, h: 30 },
+      { y: -36, w: 26, h: 28 },
+      { y: -54, w: 19, h: 24 },
+    ];
+
+    for (const tier of tiers) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, tier.y - tier.h);
+      ctx.lineTo(-tier.w, tier.y);
+      ctx.lineTo(tier.w, tier.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Snow dusting on branches
+      ctx.fillStyle = "#e8f5ff";
+      ctx.beginPath();
+      ctx.moveTo(0, tier.y - tier.h);
+      ctx.lineTo(-tier.w * 0.56, tier.y - tier.h * 0.44);
+      ctx.lineTo(-tier.w * 0.18, tier.y - tier.h * 0.56);
+      ctx.lineTo(0, tier.y - tier.h * 0.4);
+      ctx.lineTo(tier.w * 0.2, tier.y - tier.h * 0.56);
+      ctx.lineTo(tier.w * 0.56, tier.y - tier.h * 0.44);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawGroundAndTrees() {
+    const farSpan = LOGICAL_WIDTH + 160;
+    const farShift = state.scrollX * 0.28;
+    for (const tree of state.treesFar) {
+      const x = ((tree.x - farShift) % farSpan + farSpan) % farSpan - 80;
+      drawPineTree(x, 424, tree.scale, tree.tint);
+    }
+
+    // Back rolling snow ridge
+    ctx.fillStyle = "#bdddf2";
     ctx.beginPath();
     ctx.moveTo(0, LOGICAL_HEIGHT);
-    ctx.lineTo(0, 340);
-    ctx.lineTo(140, 220);
-    ctx.lineTo(290, 310);
-    ctx.lineTo(470, 175);
-    ctx.lineTo(650, 295);
-    ctx.lineTo(810, 200);
-    ctx.lineTo(LOGICAL_WIDTH, 300);
+    ctx.lineTo(0, 422);
+    for (let x = 0; x <= LOGICAL_WIDTH; x += 60) {
+      const y = 422 + Math.sin((x + state.scrollX * 0.32) * 0.008) * 9;
+      ctx.lineTo(x, y);
+    }
     ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
     ctx.closePath();
     ctx.fill();
 
-    // Foreground snowy ridge
-    ctx.fillStyle = "#203f5b";
-    ctx.beginPath();
-    ctx.moveTo(0, LOGICAL_HEIGHT);
-    ctx.lineTo(0, 395);
-    ctx.lineTo(210, 325);
-    ctx.lineTo(420, 410);
-    ctx.lineTo(690, 330);
-    ctx.lineTo(LOGICAL_WIDTH, 405);
-    ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
+    // Foreground trees
+    const nearSpan = LOGICAL_WIDTH + 220;
+    const nearShift = state.scrollX * 0.55;
+    for (const tree of state.treesNear) {
+      const x = ((tree.x - nearShift) % nearSpan + nearSpan) % nearSpan - 110;
+      drawPineTree(x, 456, tree.scale, tree.tint);
+    }
 
-    // Slope surface
-    const slope = ctx.createLinearGradient(0, 420, 0, LOGICAL_HEIGHT);
-    slope.addColorStop(0, "#d7ecfa");
-    slope.addColorStop(1, "#9cc3de");
+    // Main snow-covered ground / slope
+    const slope = ctx.createLinearGradient(0, 438, 0, LOGICAL_HEIGHT);
+    slope.addColorStop(0, "#f2f9ff");
+    slope.addColorStop(0.45, "#d8ecfb");
+    slope.addColorStop(1, "#a7cbe6");
     ctx.fillStyle = slope;
-    ctx.fillRect(0, 445, LOGICAL_WIDTH, LOGICAL_HEIGHT - 445);
+    ctx.beginPath();
+    ctx.moveTo(0, LOGICAL_HEIGHT);
+    ctx.lineTo(0, 444);
+    for (let x = 0; x <= LOGICAL_WIDTH; x += 48) {
+      const y = 444 + Math.sin((x + state.scrollX * 0.65) * 0.012) * 6;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle snow drift streaks
+    ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
+    const driftSpan = 260;
+    const driftOffset = (state.scrollX * 0.85) % driftSpan;
+    for (let x = -driftSpan; x < LOGICAL_WIDTH + driftSpan; x += driftSpan) {
+      ctx.beginPath();
+      ctx.ellipse(x - driftOffset + 90, 486, 68, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(x - driftOffset + 210, 514, 52, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawBackground() {
+    drawSkyAndAtmosphere();
+    drawMountains();
+    drawGroundAndTrees();
   }
 
   function drawSnow() {
@@ -257,9 +507,9 @@
       ctx.font = "600 15px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(
-        "Game initialized — ready for Phase 2 gameplay & player controls",
+        "Snowy mountain environment ready — next up: Phase 4 gameplay!",
         LOGICAL_WIDTH / 2,
-        LOGICAL_HEIGHT - 32
+        LOGICAL_HEIGHT - 28
       );
     }
   }
@@ -318,6 +568,8 @@
 
   function init() {
     setupCanvas();
+    createStars();
+    createTrees();
     createSnowflakes();
     updateSoundUI();
     bindEvents();
